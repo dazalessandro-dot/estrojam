@@ -21,6 +21,7 @@
   },
   "devDependencies": {
     "@eslint/eslintrc": "3.3.5",
+    "@netlify/plugin-nextjs": "5.15.13",
     "@playwright/test": "1.61.1",
     "@types/node": "22.19.18",
     "@types/qrcode": "1.5.6",
