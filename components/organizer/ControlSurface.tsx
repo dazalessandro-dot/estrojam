@@ -1,0 +1,191 @@
+"use client";
+
+import Link from "next/link";
+import { useMemo, useState } from "react";
+
+import { ConnectionStatus } from "@/components/jam/ConnectionStatus";
+import { JamTimer } from "@/components/jam/JamTimer";
+import { RoomQrCode } from "@/components/jam/RoomQrCode";
+import { useBrowserOrigin } from "@/components/jam/useBrowserOrigin";
+import { useJamRoom } from "@/components/jam/useJamRoom";
+import { ErrorBlock } from "@/components/ui/ErrorBlock";
+import { LoadingBlock } from "@/components/ui/LoadingBlock";
+import { broadcastJamChanged, startJam } from "@/lib/jam/client-api";
+import { phaseLabels } from "@/lib/jam/state-machine";
+import { cx } from "@/lib/cx";
+
+export function ControlSurface({ roomCode }: { roomCode: string }) {
+  const { snapshot, membersOnline, participantOnlineCount, realtimeState, isRefreshing, error, refresh, setSnapshot } =
+    useJamRoom({
+      roomCode,
+      view: "control",
+    });
+  const origin = useBrowserOrigin();
+  const [isStarting, setIsStarting] = useState(false);
+  const [startError, setStartError] = useState<string | null>(null);
+
+  const onlineParticipantIds = useMemo(
+    () => new Set(membersOnline.filter((member) => member.role === "participant").map((member) => member.participantId)),
+    [membersOnline],
+  );
+
+  if (!snapshot && !error) {
+    return <LoadingBlock label="Opening control" />;
+  }
+
+  if (!snapshot) {
+    return <ErrorBlock title="Control unavailable" message={error ?? "The control surface could not open."} actionHref="/jam" actionLabel="Start over" />;
+  }
+
+  const activeSnapshot = snapshot;
+  const participantRows = snapshot.participants.filter((participant) => participant.role === "participant");
+  const joinUrl = origin ? `${origin}/join?code=${snapshot.room.code}` : `/join?code=${snapshot.room.code}`;
+  const isLobby = snapshot.room.phase === "lobby";
+  const isSolo = snapshot.room.phase === "solo";
+
+  async function handleStart() {
+    setIsStarting(true);
+    setStartError(null);
+
+    try {
+      const nextSnapshot = await startJam(activeSnapshot.room.code);
+      setSnapshot(nextSnapshot);
+      await broadcastJamChanged(nextSnapshot.room.code);
+      await refresh();
+    } catch (startJamError) {
+      setStartError(startJamError instanceof Error ? startJamError.message : "The Jam could not start.");
+    } finally {
+      setIsStarting(false);
+    }
+  }
+
+  return (
+    <main className="min-h-screen bg-[var(--control-bg)] text-[var(--paper)]">
+      <section className="mx-auto grid min-h-screen max-w-7xl gap-6 px-6 py-6 lg:grid-cols-[1fr_24rem]">
+        <div className="grid content-between gap-6">
+          <header className="flex items-start justify-between gap-4 border-b border-[var(--line)] pb-5">
+            <div>
+              <p className="font-mono text-xs uppercase tracking-[0.24em] text-[var(--muted)]">Estro Jam</p>
+              <h1 className="mt-2 text-5xl font-semibold leading-none">{phaseLabels[snapshot.room.phase]}</h1>
+            </div>
+            <div className="grid justify-items-end gap-2 text-right">
+              <ConnectionStatus state={realtimeState} isRefreshing={isRefreshing} />
+              <p className="font-mono text-sm uppercase tracking-[0.24em] text-[var(--accent)]">{snapshot.room.code}</p>
+            </div>
+          </header>
+
+          <section className="grid gap-8">
+            <div className="max-w-4xl">
+              <p className="font-mono text-xs uppercase tracking-[0.24em] text-[var(--muted)]">Challenge</p>
+              <p className="mt-3 text-4xl font-semibold leading-tight lg:text-6xl">{snapshot.room.challenge}</p>
+            </div>
+
+            {isLobby ? (
+              <div className="grid gap-6 lg:grid-cols-[1fr_18rem]">
+                <div className="grid gap-4">
+                  <p className="font-mono text-xs uppercase tracking-[0.22em] text-[var(--muted)]">
+                    {participantRows.length} people ready
+                  </p>
+                  <div className="grid gap-2">
+                    {participantRows.length === 0 ? (
+                      <div className="border border-dashed border-[var(--line)] p-6 text-[var(--muted)]">
+                        Waiting for the first participant to join.
+                      </div>
+                    ) : (
+                      participantRows.map((participant) => (
+                        <div
+                          key={participant.id}
+                          className="flex min-h-14 items-center justify-between border border-[var(--line)] px-4"
+                        >
+                          <span className="text-lg font-semibold">{participant.nickname}</span>
+                          <span
+                            className={cx(
+                              "font-mono text-[0.68rem] uppercase tracking-[0.18em]",
+                              onlineParticipantIds.has(participant.id) ? "text-[var(--success)]" : "text-[var(--muted)]",
+                            )}
+                          >
+                            {onlineParticipantIds.has(participant.id) ? "Online" : "Away"}
+                          </span>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </div>
+                <div className="grid gap-3">
+                  <RoomQrCode value={joinUrl} />
+                  <p className="break-all text-center font-mono text-xs uppercase tracking-[0.12em] text-[var(--muted)]">
+                    {joinUrl}
+                  </p>
+                </div>
+              </div>
+            ) : null}
+
+            {isSolo ? (
+              <div className="grid gap-6 border border-[var(--line)] p-6">
+                <div className="flex flex-wrap items-end justify-between gap-6">
+                  <div>
+                    <p className="font-mono text-xs uppercase tracking-[0.22em] text-[var(--accent)]">Solo placeholder</p>
+                    <p className="mt-2 max-w-2xl text-2xl text-[var(--muted)]">
+                      Foundation milestone complete. The next build will add fast idea submission here.
+                    </p>
+                  </div>
+                  <JamTimer phaseEndsAt={snapshot.room.phaseEndsAt} />
+                </div>
+                <p className="font-mono text-xs uppercase tracking-[0.22em] text-[var(--muted)]">
+                  {participantOnlineCount || participantRows.length} / {participantRows.length} active
+                </p>
+              </div>
+            ) : null}
+          </section>
+
+          <footer className="flex flex-wrap items-center gap-3 border-t border-[var(--line)] pt-5">
+            <Link
+              href={`/jam/${snapshot.room.code}/stage`}
+              target="_blank"
+              className="inline-flex min-h-12 items-center justify-center border border-[var(--line)] px-5 font-mono text-xs uppercase tracking-[0.18em]"
+            >
+              Open stage
+            </Link>
+            <Link
+              href={`/jam/${snapshot.room.code}/results`}
+              className="inline-flex min-h-12 items-center justify-center border border-[var(--line)] px-5 font-mono text-xs uppercase tracking-[0.18em] text-[var(--muted)]"
+            >
+              Results
+            </Link>
+          </footer>
+        </div>
+
+        <aside className="grid content-between gap-4 border border-[var(--line)] p-5">
+          <div className="grid gap-6">
+            <div>
+              <p className="font-mono text-xs uppercase tracking-[0.22em] text-[var(--muted)]">Room code</p>
+              <p className="mt-2 font-mono text-6xl font-semibold tracking-[0.16em] text-[var(--accent)]">
+                {snapshot.room.code}
+              </p>
+            </div>
+            <div>
+              <p className="font-mono text-xs uppercase tracking-[0.22em] text-[var(--muted)]">Submitted</p>
+              <p className="mt-2 text-5xl font-semibold">0</p>
+              <p className="mt-1 text-sm text-[var(--muted)]">Contribution logic starts in Phase C.</p>
+            </div>
+            <div>
+              <p className="font-mono text-xs uppercase tracking-[0.22em] text-[var(--muted)]">Current phase</p>
+              <p className="mt-2 text-3xl font-semibold">{phaseLabels[snapshot.room.phase]}</p>
+            </div>
+          </div>
+
+          <div className="grid gap-3">
+            {startError ? <p className="font-mono text-sm text-[var(--warning)]">{startError}</p> : null}
+            <button
+              onClick={handleStart}
+              disabled={!isLobby || isStarting}
+              className="min-h-14 bg-[var(--accent)] px-5 font-mono text-xs uppercase tracking-[0.18em] text-[var(--night)] disabled:cursor-not-allowed disabled:bg-[var(--line)] disabled:text-[var(--muted)]"
+            >
+              {isStarting ? "Starting" : isLobby ? "Start Jam" : "Jam started"}
+            </button>
+          </div>
+        </aside>
+      </section>
+    </main>
+  );
+}

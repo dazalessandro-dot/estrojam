@@ -1,0 +1,76 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --night: #070a10;
+  --night-soft: #0f1622;
+  --paper: #f4f0e8;
+  --muted: #b7b8bd;
+  --line: rgba(244, 240, 232, 0.18);
+  --panel: rgba(15, 22, 34, 0.74);
+  --accent: #f1d36b;
+  --blue: #4b7cff;
+  --moss: #52624a;
+  --silver: #a4abb7;
+  --rust: #755441;
+  --success: #7bd88f;
+  --warning: #ffb86b;
+  --danger: #c94949;
+  --control-bg: #101318;
+  --stage-bg: #070a10;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  background: var(--night);
+  color: var(--paper);
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  color: var(--paper);
+  font-family: var(--font-display), sans-serif;
+  background: var(--night);
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+button,
+input,
+textarea,
+select {
+  font: inherit;
+}
+
+img {
+  display: block;
+  max-width: 100%;
+}
+
+::selection {
+  background: rgba(241, 211, 107, 0.34);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -1,0 +1,99 @@
+"use client";
+
+import { ConnectionStatus } from "@/components/jam/ConnectionStatus";
+import { JamTimer } from "@/components/jam/JamTimer";
+import { RoomQrCode } from "@/components/jam/RoomQrCode";
+import { useBrowserOrigin } from "@/components/jam/useBrowserOrigin";
+import { useJamRoom } from "@/components/jam/useJamRoom";
+import { ErrorBlock } from "@/components/ui/ErrorBlock";
+import { LoadingBlock } from "@/components/ui/LoadingBlock";
+
+export function StageDisplay({ roomCode }: { roomCode: string }) {
+  const { snapshot, participantOnlineCount, realtimeState, isRefreshing, error } = useJamRoom({
+    roomCode,
+    view: "stage",
+  });
+  const origin = useBrowserOrigin();
+
+  if (!snapshot && !error) {
+    return <LoadingBlock label="Opening stage" />;
+  }
+
+  if (!snapshot) {
+    return <ErrorBlock title="Stage unavailable" message={error ?? "The stage could not open."} actionHref="/join" />;
+  }
+
+  const joinUrl = origin ? `${origin}/join?code=${snapshot.room.code}` : `/join?code=${snapshot.room.code}`;
+  const participantRows = snapshot.participants.filter((participant) => participant.role === "participant");
+
+  if (snapshot.room.phase === "lobby") {
+    return (
+      <main className="min-h-screen bg-[var(--stage-bg)] text-[var(--paper)]">
+        <section className="mx-auto grid min-h-screen max-w-7xl grid-cols-[1fr_22rem] gap-12 px-12 py-10">
+          <div className="grid content-between">
+            <header className="flex items-center justify-between">
+              <p className="font-mono text-xs uppercase tracking-[0.26em] text-[var(--muted)]">Estro Jam</p>
+              <ConnectionStatus state={realtimeState} isRefreshing={isRefreshing} />
+            </header>
+            <div className="grid gap-8">
+              <p className="font-mono text-sm uppercase tracking-[0.26em] text-[var(--accent)]">Join the room</p>
+              <h1 className="max-w-5xl text-7xl font-semibold leading-none">{snapshot.room.challenge}</h1>
+            </div>
+            <div className="grid grid-cols-2 gap-6 border-t border-[var(--line)] pt-6">
+              <div>
+                <p className="font-mono text-xs uppercase tracking-[0.22em] text-[var(--muted)]">Room code</p>
+                <p className="mt-2 font-mono text-7xl font-semibold tracking-[0.16em] text-[var(--accent)]">
+                  {snapshot.room.code}
+                </p>
+              </div>
+              <div>
+                <p className="font-mono text-xs uppercase tracking-[0.22em] text-[var(--muted)]">Joined</p>
+                <p className="mt-2 text-7xl font-semibold">{participantRows.length}</p>
+              </div>
+            </div>
+          </div>
+
+          <aside className="grid content-between gap-5">
+            <div className="bg-[var(--paper)] p-4">
+              <RoomQrCode value={joinUrl} />
+            </div>
+            <div className="grid gap-3">
+              <p className="break-all font-mono text-xs uppercase tracking-[0.16em] text-[var(--muted)]">{joinUrl}</p>
+              <div className="flex flex-wrap gap-2">
+                {participantRows.slice(0, 18).map((participant) => (
+                  <span key={participant.id} className="border border-[var(--line)] px-3 py-2 text-sm">
+                    {participant.nickname}
+                  </span>
+                ))}
+              </div>
+            </div>
+          </aside>
+        </section>
+      </main>
+    );
+  }
+
+  if (snapshot.room.phase === "solo") {
+    return (
+      <main className="grid min-h-screen place-items-center bg-[var(--stage-bg)] px-12 text-center text-[var(--paper)]">
+        <section className="grid gap-10">
+          <p className="font-mono text-sm uppercase tracking-[0.28em] text-[var(--accent)]">Go wide</p>
+          <h1 className="max-w-6xl text-7xl font-semibold leading-none">{snapshot.room.challenge}</h1>
+          <JamTimer phaseEndsAt={snapshot.room.phaseEndsAt} large />
+          <p className="font-mono text-xl uppercase tracking-[0.22em] text-[var(--muted)]">
+            0 ideas in the room · {participantOnlineCount || participantRows.length} active
+          </p>
+        </section>
+      </main>
+    );
+  }
+
+  return (
+    <main className="grid min-h-screen place-items-center bg-[var(--stage-bg)] px-12 text-center text-[var(--paper)]">
+      <section className="grid gap-8">
+        <p className="font-mono text-sm uppercase tracking-[0.28em] text-[var(--accent)]">Estro Jam</p>
+        <h1 className="text-7xl font-semibold">Next phase coming soon.</h1>
+      </section>
+    </main>
+  );
+}
