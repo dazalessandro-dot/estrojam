@@ -6,7 +6,8 @@ export type SupabasePublicEnv = {
 
 export function getSupabasePublicEnv(): SupabasePublicEnv {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
-  const publishableKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? "";
+  const publishableKey =
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "";
 
   return {
     url,
@@ -16,5 +17,5 @@ export function getSupabasePublicEnv(): SupabasePublicEnv {
 }
 
 export function getSupabaseConfigMessage() {
-  return "Supabase is not configured yet. Add NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, and SUPABASE_SECRET_KEY.";
+  return "Supabase is not configured yet. Add NEXT_PUBLIC_SUPABASE_URL, a public key, and a server-only secret key in Netlify environment variables.";
 }
