@@ -1,3 +1,5 @@
+import { ZodError } from "zod";
+
 export class JamApiError extends Error {
   constructor(
     message: string,
@@ -9,6 +11,20 @@ export class JamApiError extends Error {
 }
 
 export function toErrorResponse(error: unknown) {
+  if (error instanceof ZodError) {
+    const firstIssue = error.issues[0];
+
+    return Response.json(
+      {
+        error: {
+          code: "invalid_input",
+          message: firstIssue?.message ?? "Check the details and try again.",
+        },
+      },
+      { status: 400 },
+    );
+  }
+
   if (error instanceof JamApiError) {
     return Response.json(
       {
