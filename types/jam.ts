@@ -47,6 +47,13 @@ export type JamSnapshot = {
   room: JamRoom;
   participants: LobbyParticipant[];
   participant: LobbyParticipant | null;
+  remixPrompt: {
+    contributionId: string;
+    text: string;
+    moveId: string;
+    moveLabel: string;
+    moveInstruction: string;
+  } | null;
   counts: {
     participants: number;
     hosts: number;

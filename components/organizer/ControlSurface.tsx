@@ -42,6 +42,7 @@ export function ControlSurface({ roomCode }: { roomCode: string }) {
   const joinUrl = origin ? `${origin}/join?code=${snapshot.room.code}` : `/join?code=${snapshot.room.code}`;
   const isLobby = snapshot.room.phase === "lobby";
   const isSolo = snapshot.room.phase === "solo";
+  const isRemix = snapshot.room.phase === "remix_1" || snapshot.room.phase === "remix_2" || snapshot.room.phase === "remix_3";
 
   async function handleStart() {
     setIsStarting(true);
@@ -150,6 +151,23 @@ export function ControlSurface({ roomCode }: { roomCode: string }) {
                 <p className="font-mono text-xs uppercase tracking-[0.22em] text-[var(--muted)]">
                   {snapshot.counts.submittedParticipants} / {participantRows.length} submitted ·{" "}
                   {snapshot.counts.currentPhaseContributions} ideas
+                </p>
+              </div>
+            ) : null}
+
+            {isRemix ? (
+              <div className="grid gap-6 border border-[var(--line)] p-6">
+                <div className="flex flex-wrap items-end justify-between gap-6">
+                  <div>
+                    <p className="font-mono text-xs uppercase tracking-[0.22em] text-[var(--accent)]">Remix</p>
+                    <p className="mt-2 max-w-2xl text-2xl text-[var(--muted)]">
+                      Participants are transforming anonymous ideas from the room.
+                    </p>
+                  </div>
+                </div>
+                <p className="font-mono text-xs uppercase tracking-[0.22em] text-[var(--muted)]">
+                  {snapshot.counts.submittedParticipants} / {participantRows.length} submitted ·{" "}
+                  {snapshot.counts.currentPhaseContributions} remix contributions
                 </p>
               </div>
             ) : null}

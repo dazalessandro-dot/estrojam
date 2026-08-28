@@ -32,6 +32,17 @@ export const soloContributionInputSchema = z.object({
     .max(1200, "Keep this idea shorter so it can move through the room."),
 });
 
+export const remixContributionInputSchema = z.object({
+  text: z
+    .string()
+    .trim()
+    .min(1, "Write a remix before dropping it.")
+    .max(1200, "Keep this remix shorter so it can move through the room."),
+  parentId: z.string().uuid("That remix source is not available anymore."),
+  moveId: z.string().min(1).max(80),
+});
+
 export type CreateJamInput = z.infer<typeof createJamInputSchema>;
 export type JoinJamInput = z.infer<typeof joinJamInputSchema>;
 export type SoloContributionInput = z.infer<typeof soloContributionInputSchema>;
+export type RemixContributionInput = z.infer<typeof remixContributionInputSchema>;

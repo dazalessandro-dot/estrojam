@@ -69,6 +69,13 @@ export async function submitSoloIdea(roomCode: string, text: string) {
   });
 }
 
+export async function submitRemix(roomCode: string, input: { text: string; parentId: string; moveId: string }) {
+  return authedFetch<JamSnapshot>(`/api/jam/${roomCode}/remix`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
 export async function fetchJamSnapshot(roomCode: string, view: JamView) {
   if (view === "stage" || view === "results") {
     const response = await fetch(`/api/jam/${roomCode}/snapshot?view=${view}`, {

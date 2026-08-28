@@ -25,6 +25,7 @@ export function StageDisplay({ roomCode }: { roomCode: string }) {
 
   const joinUrl = origin ? `${origin}/join?code=${snapshot.room.code}` : `/join?code=${snapshot.room.code}`;
   const participantRows = snapshot.participants.filter((participant) => participant.role === "participant");
+  const isRemix = snapshot.room.phase === "remix_1" || snapshot.room.phase === "remix_2" || snapshot.room.phase === "remix_3";
 
   if (snapshot.room.phase === "lobby") {
     return (
@@ -82,6 +83,20 @@ export function StageDisplay({ roomCode }: { roomCode: string }) {
           <JamTimer phaseEndsAt={snapshot.room.phaseEndsAt} large />
           <p className="font-mono text-xl uppercase tracking-[0.22em] text-[var(--muted)]">
             {snapshot.counts.currentPhaseContributions} ideas in the room · {participantOnlineCount || participantRows.length} active
+          </p>
+        </section>
+      </main>
+    );
+  }
+
+  if (isRemix) {
+    return (
+      <main className="grid min-h-screen place-items-center bg-[var(--stage-bg)] px-12 text-center text-[var(--paper)]">
+        <section className="grid gap-10">
+          <p className="font-mono text-sm uppercase tracking-[0.28em] text-[var(--accent)]">Remix</p>
+          <h1 className="max-w-5xl text-7xl font-semibold leading-none">Take something. Move it somewhere new.</h1>
+          <p className="font-mono text-xl uppercase tracking-[0.22em] text-[var(--muted)]">
+            {snapshot.counts.currentPhaseContributions} contributions
           </p>
         </section>
       </main>

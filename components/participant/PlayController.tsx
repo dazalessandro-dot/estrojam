@@ -6,8 +6,8 @@ import { JamTimer } from "@/components/jam/JamTimer";
 import { useJamRoom } from "@/components/jam/useJamRoom";
 import { ErrorBlock } from "@/components/ui/ErrorBlock";
 import { LoadingBlock } from "@/components/ui/LoadingBlock";
-import { broadcastJamChanged, submitSoloIdea } from "@/lib/jam/client-api";
-import type { JamSnapshot } from "@/types/jam";
+import { broadcastJamChanged, submitRemix, submitSoloIdea } from "@/lib/jam/client-api";
+import type { JamPhase, JamSnapshot } from "@/types/jam";
 
 function SoloIdeaScreen({
   snapshot,
@@ -104,6 +104,134 @@ function SoloIdeaScreen({
   );
 }
 
+function RemixScreen({
+  snapshot,
+  setSnapshot,
+}: {
+  snapshot: JamSnapshot;
+  setSnapshot: (snapshot: JamSnapshot) => void;
+}) {
+  const remixPrompt = snapshot.remixPrompt;
+  const draftKey = `estro-jam:${snapshot.room.code}:${snapshot.room.phase}:remix-draft`;
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const [text, setText] = useState(() =>
+    typeof window === "undefined" ? "" : (window.localStorage.getItem(draftKey) ?? ""),
+  );
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [status, setStatus] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    window.localStorage.setItem(draftKey, text);
+  }, [draftKey, text]);
+
+  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    if (!remixPrompt) {
+      setError("Waiting for ideas from the room.");
+      return;
+    }
+
+    const remixText = text.trim();
+
+    if (!remixText) {
+      setError("Write a remix before dropping it.");
+      return;
+    }
+
+    setIsSubmitting(true);
+    setError(null);
+    setStatus(null);
+
+    try {
+      const nextSnapshot = await submitRemix(snapshot.room.code, {
+        text: remixText,
+        parentId: remixPrompt.contributionId,
+        moveId: remixPrompt.moveId,
+      });
+      setSnapshot(nextSnapshot);
+      setText("");
+      window.localStorage.removeItem(draftKey);
+      setStatus("Remixed");
+      window.setTimeout(() => textareaRef.current?.focus(), 0);
+      void broadcastJamChanged(nextSnapshot.room.code).catch(() => undefined);
+    } catch (submitError) {
+      setError(
+        submitError instanceof Error
+          ? submitError.message
+          : "Your remix has not been sent yet. It is still saved here.",
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
+  if (!remixPrompt) {
+    return (
+      <main className="grid min-h-screen content-between bg-[var(--night)] px-6 py-8 text-[var(--paper)]">
+        <p className="font-mono text-xs uppercase tracking-[0.24em] text-[var(--accent)]">Remix</p>
+        <section className="grid gap-5">
+          <h1 className="text-5xl font-semibold leading-none">Waiting for ideas.</h1>
+          <p className="text-xl leading-snug text-[var(--muted)]">Look up for a moment. The room needs at least one idea to remix.</p>
+        </section>
+        <JamTimer phaseEndsAt={snapshot.room.phaseEndsAt} />
+      </main>
+    );
+  }
+
+  return (
+    <main className="grid min-h-screen content-between bg-[var(--night)] px-6 py-8 text-[var(--paper)]">
+      <p className="font-mono text-xs uppercase tracking-[0.24em] text-[var(--accent)]">Remix</p>
+      <form onSubmit={handleSubmit} className="grid gap-5">
+        <div className="grid gap-3 border border-[var(--line)] p-5">
+          <p className="font-mono text-xs uppercase tracking-[0.2em] text-[var(--muted)]">Someone in the room wrote</p>
+          <p className="text-2xl font-semibold leading-snug">&quot;{remixPrompt.text}&quot;</p>
+        </div>
+        <div className="grid gap-2">
+          <p className="font-mono text-xs uppercase tracking-[0.22em] text-[var(--accent)]">{remixPrompt.moveLabel}</p>
+          <h1 className="text-4xl font-semibold leading-tight">{remixPrompt.moveInstruction}</h1>
+        </div>
+        <label className="grid gap-3">
+          <span className="font-mono text-xs uppercase tracking-[0.22em] text-[var(--muted)]">Take it somewhere new</span>
+          <textarea
+            ref={textareaRef}
+            value={text}
+            onChange={(event) => {
+              setText(event.target.value);
+              setStatus(null);
+              setError(null);
+            }}
+            rows={5}
+            maxLength={1200}
+            autoFocus
+            placeholder="Build from this..."
+            className="min-h-44 resize-none border border-[var(--line)] bg-transparent p-5 text-3xl font-semibold leading-tight outline-none placeholder:text-[color:rgba(244,240,232,0.28)] focus:border-[var(--accent)]"
+          />
+        </label>
+        <div className="grid gap-3">
+          {error ? <p className="font-mono text-sm text-[var(--warning)]">{error}</p> : null}
+          {status ? <p className="font-mono text-sm uppercase tracking-[0.2em] text-[var(--success)]">{status}</p> : null}
+          <button
+            disabled={isSubmitting}
+            className="min-h-16 bg-[var(--paper)] px-6 font-mono text-sm uppercase tracking-[0.2em] text-[var(--night)] disabled:cursor-wait disabled:opacity-60"
+          >
+            {isSubmitting ? "Remixing" : "Remix"}
+          </button>
+        </div>
+      </form>
+      <div className="flex items-end justify-between gap-4">
+        <p className="max-w-44 font-mono text-xs uppercase tracking-[0.18em] text-[var(--muted)]">
+          {snapshot.counts.currentPhaseContributions} contributions
+        </p>
+        <JamTimer phaseEndsAt={snapshot.room.phaseEndsAt} />
+      </div>
+    </main>
+  );
+}
+
+const remixPhases: JamPhase[] = ["remix_1", "remix_2", "remix_3"];
+
 export function PlayController({ roomCode }: { roomCode: string }) {
   const { snapshot, error, setSnapshot } = useJamRoom({
     roomCode,
@@ -137,6 +265,10 @@ export function PlayController({ roomCode }: { roomCode: string }) {
 
   if (snapshot.room.phase === "solo") {
     return <SoloIdeaScreen snapshot={snapshot} setSnapshot={setSnapshot} />;
+  }
+
+  if (remixPhases.includes(snapshot.room.phase)) {
+    return <RemixScreen snapshot={snapshot} setSnapshot={setSnapshot} />;
   }
 
   return (

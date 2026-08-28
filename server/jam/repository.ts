@@ -3,6 +3,7 @@ import "server-only";
 import { addSeconds, getPhaseDurationSeconds } from "@/lib/jam/timers";
 import { canStartFromPhase, getNextPhase } from "@/lib/jam/state-machine";
 import { generateRoomCode, normalizeRoomCode } from "@/lib/jam/room-code";
+import { getCreativeMove, pickCreativeMove } from "@/lib/creative-moves/moves";
 import { JamApiError } from "@/server/jam/errors";
 import { createSupabaseMutationClient } from "@/server/jam/supabase";
 import type {
@@ -14,7 +15,7 @@ import type {
   LobbyParticipant,
   ParticipantRole,
 } from "@/types/jam";
-import type { CreateJamInput, JoinJamInput, SoloContributionInput } from "@/server/jam/schemas";
+import type { CreateJamInput, JoinJamInput, RemixContributionInput, SoloContributionInput } from "@/server/jam/schemas";
 
 type RoomRow = {
   id: string;
@@ -46,7 +47,12 @@ type ContributionRow = {
   room_id: string;
   participant_id: string;
   phase: JamPhase;
+  text: string;
+  move_id: string | null;
+  parent_ids: string[];
 };
+
+const remixPhases: JamPhase[] = ["remix_1", "remix_2", "remix_3"];
 
 function mapRoom(row: RoomRow): JamRoom {
   return {
@@ -105,7 +111,7 @@ async function getContributionStats(roomId: string, phase: JamPhase) {
   const supabase = createSupabaseMutationClient();
   const { data, error } = await supabase
     .from("contributions")
-    .select("id, room_id, participant_id, phase")
+    .select("id, room_id, participant_id, phase, text, move_id, parent_ids")
     .eq("room_id", roomId);
 
   if (error) {
@@ -122,11 +128,66 @@ async function getContributionStats(roomId: string, phase: JamPhase) {
   };
 }
 
+async function getRoomContributions(roomId: string) {
+  const supabase = createSupabaseMutationClient();
+  const { data, error } = await supabase
+    .from("contributions")
+    .select("id, room_id, participant_id, phase, text, move_id, parent_ids")
+    .eq("room_id", roomId)
+    .order("created_at", { ascending: true });
+
+  if (error) {
+    throw new JamApiError("We could not load the ideas in this Jam.", 500, "contributions_lookup_failed");
+  }
+
+  return (data ?? []) as ContributionRow[];
+}
+
+function previousContributionPhase(phase: JamPhase): JamPhase {
+  if (phase === "remix_2") return "remix_1";
+  if (phase === "remix_3") return "remix_2";
+  return "solo";
+}
+
+function buildRemixPrompt(
+  room: RoomRow,
+  participant: ParticipantRow | null,
+  contributions: ContributionRow[],
+): JamSnapshot["remixPrompt"] {
+  if (!participant || !remixPhases.includes(room.phase)) {
+    return null;
+  }
+
+  const sourcePhase = previousContributionPhase(room.phase);
+  const sourcePool = contributions.filter((row) => row.phase === sourcePhase);
+  const otherPeopleIdeas = sourcePool.filter((row) => row.participant_id !== participant.id);
+  const pool = otherPeopleIdeas.length > 0 ? otherPeopleIdeas : sourcePool;
+
+  if (pool.length === 0) {
+    return null;
+  }
+
+  const seed = `${participant.id}:${room.phase}:${room.phase_version}`;
+  const sourceIndex = [...seed].reduce((sum, char) => sum + char.charCodeAt(0), 0) % pool.length;
+  const source = pool[sourceIndex];
+  const roundIndex = remixPhases.indexOf(room.phase);
+  const move = pickCreativeMove(seed, roundIndex);
+
+  return {
+    contributionId: source.id,
+    text: source.text,
+    moveId: move.id,
+    moveLabel: move.label,
+    moveInstruction: move.instruction,
+  };
+}
+
 function buildSnapshot(
   roomRow: RoomRow,
   participants: ParticipantRow[],
   contributionStats: Awaited<ReturnType<typeof getContributionStats>>,
   userId: string | null,
+  contributions: ContributionRow[] = [],
 ): JamSnapshot {
   const currentParticipant = userId
     ? participants.find((participant) => participant.user_id === userId) ?? null
@@ -140,6 +201,7 @@ function buildSnapshot(
     room: mapRoom(roomRow),
     participants: mappedParticipants,
     participant: currentParticipant ? mapParticipant(currentParticipant) : null,
+    remixPrompt: buildRemixPrompt(roomRow, currentParticipant, contributions),
     counts: {
       participants: participantCount,
       hosts: hostCount,
@@ -183,13 +245,14 @@ export async function getRoomSnapshot(roomCode: string, view: JamView, userId: s
 
   const participants = await getParticipants(room.id);
   const contributionStats = await getContributionStats(room.id, room.phase);
+  const contributions = view === "play" || view === "control" || view === "stage" ? await getRoomContributions(room.id) : [];
   const currentParticipant = userId
     ? participants.find((participant) => participant.user_id === userId) ?? null
     : null;
 
   assertSnapshotAccess(view, room, currentParticipant, userId);
 
-  return buildSnapshot(room, participants, contributionStats, userId);
+  return buildSnapshot(room, participants, contributionStats, userId, contributions);
 }
 
 export async function createRoomForHost(userId: string, input: CreateJamInput) {
@@ -362,6 +425,49 @@ export async function submitSoloContribution(roomCode: string, userId: string, i
 
   if (error) {
     throw new JamApiError("Your idea has not been sent yet. Try again in a moment.", 500, "contribution_create_failed");
+  }
+
+  return getRoomSnapshot(room.code, "play", userId);
+}
+
+export async function submitRemixContribution(roomCode: string, userId: string, input: RemixContributionInput) {
+  const supabase = createSupabaseMutationClient();
+  const room = await findRoomByCode(roomCode);
+
+  if (!room) {
+    throw new JamApiError("No Jam uses that room code yet.", 404, "room_not_found");
+  }
+
+  if (!remixPhases.includes(room.phase)) {
+    throw new JamApiError("Remix is not open right now.", 409, "wrong_phase");
+  }
+
+  const participants = await getParticipants(room.id);
+  const participant = participants.find((row) => row.user_id === userId && row.role === "participant");
+
+  if (!participant) {
+    throw new JamApiError("Join this Jam as a participant before remixing.", 403, "participant_only");
+  }
+
+  const contributions = await getRoomContributions(room.id);
+  const parent = contributions.find((row) => row.id === input.parentId);
+
+  if (!parent || parent.room_id !== room.id) {
+    throw new JamApiError("That remix source is not available anymore.", 409, "remix_source_unavailable");
+  }
+
+  const move = getCreativeMove(input.moveId);
+  const { error } = await supabase.from("contributions").insert({
+    room_id: room.id,
+    participant_id: participant.id,
+    phase: room.phase,
+    text: input.text,
+    move_id: move.id,
+    parent_ids: [parent.id],
+  });
+
+  if (error) {
+    throw new JamApiError("Your remix has not been sent yet. Try again in a moment.", 500, "remix_create_failed");
   }
 
   return getRoomSnapshot(room.code, "play", userId);
