@@ -1,7 +1,7 @@
 import "server-only";
 
 import { addSeconds, getPhaseDurationSeconds } from "@/lib/jam/timers";
-import { canStartFromPhase } from "@/lib/jam/state-machine";
+import { canStartFromPhase, getNextPhase } from "@/lib/jam/state-machine";
 import { generateRoomCode, normalizeRoomCode } from "@/lib/jam/room-code";
 import { JamApiError } from "@/server/jam/errors";
 import { createSupabaseMutationClient } from "@/server/jam/supabase";
@@ -14,7 +14,7 @@ import type {
   LobbyParticipant,
   ParticipantRole,
 } from "@/types/jam";
-import type { CreateJamInput, JoinJamInput } from "@/server/jam/schemas";
+import type { CreateJamInput, JoinJamInput, SoloContributionInput } from "@/server/jam/schemas";
 
 type RoomRow = {
   id: string;
@@ -39,6 +39,13 @@ type ParticipantRow = {
   role: ParticipantRole;
   joined_at: string;
   last_seen_at: string | null;
+};
+
+type ContributionRow = {
+  id: string;
+  room_id: string;
+  participant_id: string;
+  phase: JamPhase;
 };
 
 function mapRoom(row: RoomRow): JamRoom {
@@ -94,7 +101,33 @@ async function getParticipants(roomId: string) {
   return (data ?? []) as ParticipantRow[];
 }
 
-function buildSnapshot(roomRow: RoomRow, participants: ParticipantRow[], userId: string | null): JamSnapshot {
+async function getContributionStats(roomId: string, phase: JamPhase) {
+  const supabase = createSupabaseMutationClient();
+  const { data, error } = await supabase
+    .from("contributions")
+    .select("id, room_id, participant_id, phase")
+    .eq("room_id", roomId);
+
+  if (error) {
+    throw new JamApiError("We could not count the ideas in this Jam.", 500, "contributions_count_failed");
+  }
+
+  const rows = (data ?? []) as ContributionRow[];
+  const currentPhaseRows = rows.filter((row) => row.phase === phase);
+
+  return {
+    contributions: rows.length,
+    currentPhaseContributions: currentPhaseRows.length,
+    submittedParticipants: new Set(currentPhaseRows.map((row) => row.participant_id)).size,
+  };
+}
+
+function buildSnapshot(
+  roomRow: RoomRow,
+  participants: ParticipantRow[],
+  contributionStats: Awaited<ReturnType<typeof getContributionStats>>,
+  userId: string | null,
+): JamSnapshot {
   const currentParticipant = userId
     ? participants.find((participant) => participant.user_id === userId) ?? null
     : null;
@@ -111,6 +144,7 @@ function buildSnapshot(roomRow: RoomRow, participants: ParticipantRow[], userId:
       participants: participantCount,
       hosts: hostCount,
       total: mappedParticipants.length,
+      ...contributionStats,
     },
     serverNow: new Date().toISOString(),
   };
@@ -148,13 +182,14 @@ export async function getRoomSnapshot(roomCode: string, view: JamView, userId: s
   }
 
   const participants = await getParticipants(room.id);
+  const contributionStats = await getContributionStats(room.id, room.phase);
   const currentParticipant = userId
     ? participants.find((participant) => participant.user_id === userId) ?? null
     : null;
 
   assertSnapshotAccess(view, room, currentParticipant, userId);
 
-  return buildSnapshot(room, participants, userId);
+  return buildSnapshot(room, participants, contributionStats, userId);
 }
 
 export async function createRoomForHost(userId: string, input: CreateJamInput) {
@@ -293,6 +328,80 @@ export async function startRoom(roomCode: string, userId: string) {
 
   if (error) {
     throw new JamApiError("The Jam could not start. Try again.", 500, "start_failed");
+  }
+
+  return getRoomSnapshot(room.code, "control", userId);
+}
+
+export async function submitSoloContribution(roomCode: string, userId: string, input: SoloContributionInput) {
+  const supabase = createSupabaseMutationClient();
+  const room = await findRoomByCode(roomCode);
+
+  if (!room) {
+    throw new JamApiError("No Jam uses that room code yet.", 404, "room_not_found");
+  }
+
+  if (room.phase !== "solo") {
+    throw new JamApiError("Idea dropping is only open during GO WIDE.", 409, "wrong_phase");
+  }
+
+  const participants = await getParticipants(room.id);
+  const participant = participants.find((row) => row.user_id === userId && row.role === "participant");
+
+  if (!participant) {
+    throw new JamApiError("Join this Jam as a participant before dropping ideas.", 403, "participant_only");
+  }
+
+  const { error } = await supabase.from("contributions").insert({
+    room_id: room.id,
+    participant_id: participant.id,
+    phase: "solo",
+    text: input.text,
+    parent_ids: [],
+  });
+
+  if (error) {
+    throw new JamApiError("Your idea has not been sent yet. Try again in a moment.", 500, "contribution_create_failed");
+  }
+
+  return getRoomSnapshot(room.code, "play", userId);
+}
+
+export async function advanceRoom(roomCode: string, userId: string) {
+  const supabase = createSupabaseMutationClient();
+  const room = await findRoomByCode(roomCode);
+
+  if (!room) {
+    throw new JamApiError("No Jam uses that room code yet.", 404, "room_not_found");
+  }
+
+  if (room.host_user_id !== userId) {
+    throw new JamApiError("Only the organizer can move the Jam forward.", 403, "host_only");
+  }
+
+  const nextPhase = getNextPhase(room.phase);
+
+  if (!nextPhase) {
+    throw new JamApiError("This Jam is already complete.", 409, "no_next_phase");
+  }
+
+  const now = new Date();
+  const durationSeconds = getPhaseDurationSeconds(nextPhase, room.duration_mode);
+  const { error } = await supabase
+    .from("rooms")
+    .update({
+      phase: nextPhase,
+      phase_version: room.phase_version + 1,
+      phase_started_at: now.toISOString(),
+      phase_ends_at: durationSeconds ? addSeconds(now, durationSeconds).toISOString() : null,
+      is_paused: false,
+      ended_at: nextPhase === "ended" ? now.toISOString() : room.ended_at,
+    })
+    .eq("id", room.id)
+    .eq("phase", room.phase);
+
+  if (error) {
+    throw new JamApiError("The Jam could not move forward. Try again.", 500, "advance_failed");
   }
 
   return getRoomSnapshot(room.code, "control", userId);

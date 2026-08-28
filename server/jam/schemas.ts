@@ -24,5 +24,14 @@ export const joinJamInputSchema = z.object({
     .max(40, "Keep the nickname under 40 characters."),
 });
 
+export const soloContributionInputSchema = z.object({
+  text: z
+    .string()
+    .trim()
+    .min(1, "Write an idea before dropping it.")
+    .max(1200, "Keep this idea shorter so it can move through the room."),
+});
+
 export type CreateJamInput = z.infer<typeof createJamInputSchema>;
 export type JoinJamInput = z.infer<typeof joinJamInputSchema>;
+export type SoloContributionInput = z.infer<typeof soloContributionInputSchema>;

@@ -51,6 +51,9 @@ export type JamSnapshot = {
     participants: number;
     hosts: number;
     total: number;
+    contributions: number;
+    currentPhaseContributions: number;
+    submittedParticipants: number;
   };
   serverNow: string;
 };

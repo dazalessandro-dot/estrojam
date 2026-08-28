@@ -55,6 +55,20 @@ export async function startJam(roomCode: string) {
   });
 }
 
+export async function advanceJam(roomCode: string) {
+  return authedFetch<JamSnapshot>(`/api/jam/${roomCode}/advance`, {
+    method: "POST",
+    body: JSON.stringify({}),
+  });
+}
+
+export async function submitSoloIdea(roomCode: string, text: string) {
+  return authedFetch<JamSnapshot>(`/api/jam/${roomCode}/contributions`, {
+    method: "POST",
+    body: JSON.stringify({ text }),
+  });
+}
+
 export async function fetchJamSnapshot(roomCode: string, view: JamView) {
   if (view === "stage" || view === "results") {
     const response = await fetch(`/api/jam/${roomCode}/snapshot?view=${view}`, {

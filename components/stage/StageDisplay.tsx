@@ -81,7 +81,7 @@ export function StageDisplay({ roomCode }: { roomCode: string }) {
           <h1 className="max-w-6xl text-7xl font-semibold leading-none">{snapshot.room.challenge}</h1>
           <JamTimer phaseEndsAt={snapshot.room.phaseEndsAt} large />
           <p className="font-mono text-xl uppercase tracking-[0.22em] text-[var(--muted)]">
-            0 ideas in the room · {participantOnlineCount || participantRows.length} active
+            {snapshot.counts.currentPhaseContributions} ideas in the room · {participantOnlineCount || participantRows.length} active
           </p>
         </section>
       </main>

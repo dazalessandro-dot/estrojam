@@ -10,18 +10,18 @@ import { useBrowserOrigin } from "@/components/jam/useBrowserOrigin";
 import { useJamRoom } from "@/components/jam/useJamRoom";
 import { ErrorBlock } from "@/components/ui/ErrorBlock";
 import { LoadingBlock } from "@/components/ui/LoadingBlock";
-import { broadcastJamChanged, startJam } from "@/lib/jam/client-api";
+import { advanceJam, broadcastJamChanged, startJam } from "@/lib/jam/client-api";
 import { phaseLabels } from "@/lib/jam/state-machine";
 import { cx } from "@/lib/cx";
 
 export function ControlSurface({ roomCode }: { roomCode: string }) {
-  const { snapshot, membersOnline, participantOnlineCount, realtimeState, isRefreshing, error, refresh, setSnapshot } =
-    useJamRoom({
+  const { snapshot, membersOnline, realtimeState, isRefreshing, error, refresh, setSnapshot } = useJamRoom({
       roomCode,
       view: "control",
     });
   const origin = useBrowserOrigin();
   const [isStarting, setIsStarting] = useState(false);
+  const [isAdvancing, setIsAdvancing] = useState(false);
   const [startError, setStartError] = useState<string | null>(null);
 
   const onlineParticipantIds = useMemo(
@@ -50,12 +50,28 @@ export function ControlSurface({ roomCode }: { roomCode: string }) {
     try {
       const nextSnapshot = await startJam(activeSnapshot.room.code);
       setSnapshot(nextSnapshot);
-      await broadcastJamChanged(nextSnapshot.room.code);
+      void broadcastJamChanged(nextSnapshot.room.code).catch(() => undefined);
       await refresh();
     } catch (startJamError) {
       setStartError(startJamError instanceof Error ? startJamError.message : "The Jam could not start.");
     } finally {
       setIsStarting(false);
+    }
+  }
+
+  async function handleAdvance() {
+    setIsAdvancing(true);
+    setStartError(null);
+
+    try {
+      const nextSnapshot = await advanceJam(activeSnapshot.room.code);
+      setSnapshot(nextSnapshot);
+      void broadcastJamChanged(nextSnapshot.room.code).catch(() => undefined);
+      await refresh();
+    } catch (advanceError) {
+      setStartError(advanceError instanceof Error ? advanceError.message : "The Jam could not move forward.");
+    } finally {
+      setIsAdvancing(false);
     }
   }
 
@@ -124,15 +140,16 @@ export function ControlSurface({ roomCode }: { roomCode: string }) {
               <div className="grid gap-6 border border-[var(--line)] p-6">
                 <div className="flex flex-wrap items-end justify-between gap-6">
                   <div>
-                    <p className="font-mono text-xs uppercase tracking-[0.22em] text-[var(--accent)]">Solo placeholder</p>
+                    <p className="font-mono text-xs uppercase tracking-[0.22em] text-[var(--accent)]">Solo</p>
                     <p className="mt-2 max-w-2xl text-2xl text-[var(--muted)]">
-                      Foundation milestone complete. The next build will add fast idea submission here.
+                      Participants are dropping ideas from their phones.
                     </p>
                   </div>
                   <JamTimer phaseEndsAt={snapshot.room.phaseEndsAt} />
                 </div>
                 <p className="font-mono text-xs uppercase tracking-[0.22em] text-[var(--muted)]">
-                  {participantOnlineCount || participantRows.length} / {participantRows.length} active
+                  {snapshot.counts.submittedParticipants} / {participantRows.length} submitted ·{" "}
+                  {snapshot.counts.currentPhaseContributions} ideas
                 </p>
               </div>
             ) : null}
@@ -165,8 +182,10 @@ export function ControlSurface({ roomCode }: { roomCode: string }) {
             </div>
             <div>
               <p className="font-mono text-xs uppercase tracking-[0.22em] text-[var(--muted)]">Submitted</p>
-              <p className="mt-2 text-5xl font-semibold">0</p>
-              <p className="mt-1 text-sm text-[var(--muted)]">Contribution logic starts in Phase C.</p>
+              <p className="mt-2 text-5xl font-semibold">{snapshot.counts.currentPhaseContributions}</p>
+              <p className="mt-1 text-sm text-[var(--muted)]">
+                {snapshot.counts.submittedParticipants} people have dropped at least one idea.
+              </p>
             </div>
             <div>
               <p className="font-mono text-xs uppercase tracking-[0.22em] text-[var(--muted)]">Current phase</p>
@@ -183,6 +202,15 @@ export function ControlSurface({ roomCode }: { roomCode: string }) {
             >
               {isStarting ? "Starting" : isLobby ? "Start Jam" : "Jam started"}
             </button>
+            {!isLobby ? (
+              <button
+                onClick={handleAdvance}
+                disabled={isAdvancing || snapshot.room.phase === "ended"}
+                className="min-h-14 border border-[var(--line)] px-5 font-mono text-xs uppercase tracking-[0.18em] text-[var(--paper)] disabled:cursor-not-allowed disabled:text-[var(--muted)]"
+              >
+                {isAdvancing ? "Moving" : "Continue"}
+              </button>
+            ) : null}
           </div>
         </aside>
       </section>
