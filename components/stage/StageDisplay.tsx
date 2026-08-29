@@ -1,5 +1,7 @@
 "use client";
 
+import Image from "next/image";
+
 import { ConnectionStatus } from "@/components/jam/ConnectionStatus";
 import { JamTimer } from "@/components/jam/JamTimer";
 import { RoomQrCode } from "@/components/jam/RoomQrCode";
@@ -7,6 +9,51 @@ import { useBrowserOrigin } from "@/components/jam/useBrowserOrigin";
 import { useJamRoom } from "@/components/jam/useJamRoom";
 import { ErrorBlock } from "@/components/ui/ErrorBlock";
 import { LoadingBlock } from "@/components/ui/LoadingBlock";
+import { canShowCollectiveImageInPhase } from "@/lib/collective-image/state";
+import type { JamSnapshot } from "@/types/jam";
+
+function CollectiveImageStagePanel({ snapshot }: { snapshot: JamSnapshot }) {
+  const collectiveImage = snapshot.collectiveImage;
+  const canShow =
+    collectiveImage.enabled &&
+    collectiveImage.visibleOnStage &&
+    canShowCollectiveImageInPhase(snapshot.room.phase);
+
+  if (!canShow) {
+    return null;
+  }
+
+  const version = collectiveImage.currentVersion;
+
+  return (
+    <aside className="grid content-center gap-4 text-left">
+      <div className="relative aspect-square overflow-hidden border border-[var(--line)] bg-[color:rgba(244,240,232,0.06)]">
+        {version ? (
+          <Image
+            key={version.id}
+            src={version.imageUrl}
+            alt="Collective Image"
+            width={1024}
+            height={1024}
+            unoptimized
+            className="h-full w-full object-cover transition-opacity duration-700"
+          />
+        ) : (
+          <div className="grid h-full place-items-center px-8 text-center">
+            <p className="font-mono text-sm uppercase tracking-[0.24em] text-[var(--muted)]">Taking shape...</p>
+          </div>
+        )}
+      </div>
+      <p className="font-mono text-xs uppercase tracking-[0.2em] text-[var(--muted)]">
+        {collectiveImage.status === "processing"
+          ? "Evolving..."
+          : version
+            ? `Collective Image V${version.versionNumber}`
+            : "Collective Image waiting"}
+      </p>
+    </aside>
+  );
+}
 
 export function StageDisplay({ roomCode }: { roomCode: string }) {
   const { snapshot, participantOnlineCount, realtimeState, isRefreshing, error } = useJamRoom({
@@ -26,6 +73,10 @@ export function StageDisplay({ roomCode }: { roomCode: string }) {
   const joinUrl = origin ? `${origin}/join?code=${snapshot.room.code}` : `/join?code=${snapshot.room.code}`;
   const participantRows = snapshot.participants.filter((participant) => participant.role === "participant");
   const isRemix = snapshot.room.phase === "remix_1" || snapshot.room.phase === "remix_2" || snapshot.room.phase === "remix_3";
+  const showCollectiveImage =
+    snapshot.collectiveImage.enabled &&
+    snapshot.collectiveImage.visibleOnStage &&
+    canShowCollectiveImageInPhase(snapshot.room.phase);
 
   if (snapshot.room.phase === "lobby") {
     return (
@@ -91,13 +142,41 @@ export function StageDisplay({ roomCode }: { roomCode: string }) {
 
   if (isRemix) {
     return (
-      <main className="grid min-h-screen place-items-center bg-[var(--stage-bg)] px-12 text-center text-[var(--paper)]">
-        <section className="grid gap-10">
-          <p className="font-mono text-sm uppercase tracking-[0.28em] text-[var(--accent)]">Remix</p>
-          <h1 className="max-w-5xl text-7xl font-semibold leading-none">Take something. Move it somewhere new.</h1>
-          <p className="font-mono text-xl uppercase tracking-[0.22em] text-[var(--muted)]">
-            {snapshot.counts.currentPhaseContributions} contributions
-          </p>
+      <main className="min-h-screen bg-[var(--stage-bg)] px-12 py-10 text-[var(--paper)]">
+        <section
+          className={
+            showCollectiveImage
+              ? "mx-auto grid min-h-[calc(100vh-5rem)] max-w-7xl items-center gap-12 lg:grid-cols-[1fr_30rem]"
+              : "grid min-h-[calc(100vh-5rem)] place-items-center text-center"
+          }
+        >
+          <div className="grid gap-10">
+            <p className="font-mono text-sm uppercase tracking-[0.28em] text-[var(--accent)]">Remix</p>
+            <h1 className="max-w-5xl text-7xl font-semibold leading-none">Take something. Move it somewhere new.</h1>
+            <p className="font-mono text-xl uppercase tracking-[0.22em] text-[var(--muted)]">
+              {snapshot.counts.currentPhaseContributions} contributions
+            </p>
+          </div>
+          <CollectiveImageStagePanel snapshot={snapshot} />
+        </section>
+      </main>
+    );
+  }
+
+  if (showCollectiveImage) {
+    return (
+      <main className="min-h-screen bg-[var(--stage-bg)] px-12 py-10 text-[var(--paper)]">
+        <section className="mx-auto grid min-h-[calc(100vh-5rem)] max-w-7xl items-center gap-12 lg:grid-cols-[1fr_30rem]">
+          <div className="grid gap-8">
+            <p className="font-mono text-sm uppercase tracking-[0.28em] text-[var(--accent)]">Collective Image</p>
+            <h1 className="max-w-5xl text-7xl font-semibold leading-none">
+              {snapshot.room.phase === "result" ? "The room wants to take these forward." : "Look up. The image is still becoming."}
+            </h1>
+            <p className="font-mono text-xl uppercase tracking-[0.22em] text-[var(--muted)]">
+              {snapshot.counts.currentPhaseContributions} contributions
+            </p>
+          </div>
+          <CollectiveImageStagePanel snapshot={snapshot} />
         </section>
       </main>
     );

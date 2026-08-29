@@ -6,8 +6,119 @@ import { JamTimer } from "@/components/jam/JamTimer";
 import { useJamRoom } from "@/components/jam/useJamRoom";
 import { ErrorBlock } from "@/components/ui/ErrorBlock";
 import { LoadingBlock } from "@/components/ui/LoadingBlock";
-import { broadcastJamChanged, submitRemix, submitSoloIdea } from "@/lib/jam/client-api";
-import type { JamPhase, JamSnapshot } from "@/types/jam";
+import { canShowCollectiveImageInPhase } from "@/lib/collective-image/state";
+import { broadcastJamChanged, sendCollectiveImageFeedback, submitRemix, submitSoloIdea } from "@/lib/jam/client-api";
+import type { CollectiveImageFeedbackAction, JamPhase, JamSnapshot } from "@/types/jam";
+
+const feedbackActions: Array<{ action: CollectiveImageFeedbackAction; label: string }> = [
+  { action: "ADD", label: "Add" },
+  { action: "REMOVE", label: "Remove" },
+  { action: "MORE", label: "More" },
+  { action: "LESS", label: "Less" },
+  { action: "WRONG_DIRECTION", label: "Wrong direction" },
+];
+
+function ShapeImageFeedback({
+  snapshot,
+  setSnapshot,
+}: {
+  snapshot: JamSnapshot;
+  setSnapshot: (snapshot: JamSnapshot) => void;
+}) {
+  const [isOpen, setIsOpen] = useState(false);
+  const [action, setAction] = useState<CollectiveImageFeedbackAction>("ADD");
+  const [text, setText] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [status, setStatus] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const canShape =
+    snapshot.collectiveImage.enabled &&
+    Boolean(snapshot.collectiveImage.currentVersion) &&
+    canShowCollectiveImageInPhase(snapshot.room.phase);
+
+  if (!canShape) {
+    return null;
+  }
+
+  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const feedback = text.trim();
+
+    if (!feedback) {
+      setError("Tell us what feels wrong or missing.");
+      return;
+    }
+
+    setIsSubmitting(true);
+    setError(null);
+    setStatus(null);
+
+    try {
+      const nextSnapshot = await sendCollectiveImageFeedback(snapshot.room.code, { action, text: feedback });
+      setSnapshot(nextSnapshot);
+      setText("");
+      setIsOpen(false);
+      setStatus("Sent");
+      void broadcastJamChanged(nextSnapshot.room.code).catch(() => undefined);
+    } catch (feedbackError) {
+      setError(feedbackError instanceof Error ? feedbackError.message : "Your image note has not been sent yet.");
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
+  return (
+    <section className="grid gap-3 border-t border-[var(--line)] pt-4">
+      <button
+        type="button"
+        onClick={() => setIsOpen((value) => !value)}
+        className="min-h-12 border border-[var(--line)] px-4 font-mono text-xs uppercase tracking-[0.18em] text-[var(--paper)]"
+      >
+        Shape the image
+      </button>
+      {status ? <p className="font-mono text-xs uppercase tracking-[0.18em] text-[var(--success)]">{status}</p> : null}
+      {isOpen ? (
+        <form onSubmit={handleSubmit} className="grid gap-3">
+          <p className="font-mono text-xs uppercase tracking-[0.18em] text-[var(--muted)]">What feels wrong or missing?</p>
+          <div className="flex flex-wrap gap-2">
+            {feedbackActions.map((item) => (
+              <button
+                key={item.action}
+                type="button"
+                onClick={() => setAction(item.action)}
+                className={[
+                  "min-h-10 border px-3 font-mono text-[0.68rem] uppercase tracking-[0.12em]",
+                  item.action === action ? "border-[var(--accent)] text-[var(--accent)]" : "border-[var(--line)] text-[var(--muted)]",
+                ].join(" ")}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+          <textarea
+            value={text}
+            onChange={(event) => {
+              setText(event.target.value);
+              setError(null);
+              setStatus(null);
+            }}
+            rows={3}
+            maxLength={280}
+            placeholder="less technology"
+            className="min-h-28 resize-none border border-[var(--line)] bg-transparent p-4 text-xl font-semibold leading-tight outline-none placeholder:text-[color:rgba(244,240,232,0.28)] focus:border-[var(--accent)]"
+          />
+          {error ? <p className="font-mono text-sm text-[var(--warning)]">{error}</p> : null}
+          <button
+            disabled={isSubmitting}
+            className="min-h-12 bg-[var(--paper)] px-4 font-mono text-xs uppercase tracking-[0.18em] text-[var(--night)] disabled:cursor-wait disabled:opacity-60"
+          >
+            {isSubmitting ? "Sending" : "Send note"}
+          </button>
+        </form>
+      ) : null}
+    </section>
+  );
+}
 
 function SoloIdeaScreen({
   snapshot,
@@ -220,6 +331,7 @@ function RemixScreen({
           </button>
         </div>
       </form>
+      <ShapeImageFeedback snapshot={snapshot} setSnapshot={setSnapshot} />
       <div className="flex items-end justify-between gap-4">
         <p className="max-w-44 font-mono text-xs uppercase tracking-[0.18em] text-[var(--muted)]">
           {snapshot.counts.currentPhaseContributions} contributions
@@ -269,6 +381,25 @@ export function PlayController({ roomCode }: { roomCode: string }) {
 
   if (remixPhases.includes(snapshot.room.phase)) {
     return <RemixScreen snapshot={snapshot} setSnapshot={setSnapshot} />;
+  }
+
+  if (
+    snapshot.collectiveImage.enabled &&
+    snapshot.collectiveImage.currentVersion &&
+    canShowCollectiveImageInPhase(snapshot.room.phase)
+  ) {
+    return (
+      <main className="grid min-h-screen content-between bg-[var(--night)] px-6 py-8 text-[var(--paper)]">
+        <p className="font-mono text-xs uppercase tracking-[0.24em] text-[var(--accent)]">Look up</p>
+        <section className="grid gap-5">
+          <h1 className="text-5xl font-semibold leading-none">What is the image missing?</h1>
+          <p className="text-xl leading-snug text-[var(--muted)]">
+            Talk with the room, then send one short correction if something feels off.
+          </p>
+        </section>
+        <ShapeImageFeedback snapshot={snapshot} setSnapshot={setSnapshot} />
+      </main>
+    );
   }
 
   return (

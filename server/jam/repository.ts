@@ -4,6 +4,12 @@ import { addSeconds, getPhaseDurationSeconds } from "@/lib/jam/timers";
 import { canStartFromPhase, getNextPhase } from "@/lib/jam/state-machine";
 import { generateRoomCode, normalizeRoomCode } from "@/lib/jam/room-code";
 import { getCreativeMove, pickCreativeMove } from "@/lib/creative-moves/moves";
+import {
+  ensureCollectiveImageSettings,
+  getCollectiveImageState,
+  maybeProcessCollectiveImage,
+  updateCollectiveImageSettings,
+} from "@/server/collective-image/service";
 import { JamApiError } from "@/server/jam/errors";
 import { createSupabaseMutationClient } from "@/server/jam/supabase";
 import type {
@@ -15,7 +21,14 @@ import type {
   LobbyParticipant,
   ParticipantRole,
 } from "@/types/jam";
-import type { CreateJamInput, JoinJamInput, RemixContributionInput, SoloContributionInput } from "@/server/jam/schemas";
+import type {
+  CollectiveImageFeedbackInput,
+  CollectiveImageSettingsInput,
+  CreateJamInput,
+  JoinJamInput,
+  RemixContributionInput,
+  SoloContributionInput,
+} from "@/server/jam/schemas";
 
 type RoomRow = {
   id: string;
@@ -187,7 +200,8 @@ function buildSnapshot(
   participants: ParticipantRow[],
   contributionStats: Awaited<ReturnType<typeof getContributionStats>>,
   userId: string | null,
-  contributions: ContributionRow[] = [],
+  contributions: ContributionRow[],
+  collectiveImage: Awaited<ReturnType<typeof getCollectiveImageState>>,
 ): JamSnapshot {
   const currentParticipant = userId
     ? participants.find((participant) => participant.user_id === userId) ?? null
@@ -201,6 +215,7 @@ function buildSnapshot(
     room: mapRoom(roomRow),
     participants: mappedParticipants,
     participant: currentParticipant ? mapParticipant(currentParticipant) : null,
+    collectiveImage,
     remixPrompt: buildRemixPrompt(roomRow, currentParticipant, contributions),
     counts: {
       participants: participantCount,
@@ -244,15 +259,18 @@ export async function getRoomSnapshot(roomCode: string, view: JamView, userId: s
   }
 
   const participants = await getParticipants(room.id);
-  const contributionStats = await getContributionStats(room.id, room.phase);
-  const contributions = view === "play" || view === "control" || view === "stage" ? await getRoomContributions(room.id) : [];
+  const [contributionStats, collectiveImage, contributions] = await Promise.all([
+    getContributionStats(room.id, room.phase),
+    getCollectiveImageState(room.id),
+    view === "play" || view === "control" || view === "stage" ? getRoomContributions(room.id) : Promise.resolve([]),
+  ]);
   const currentParticipant = userId
     ? participants.find((participant) => participant.user_id === userId) ?? null
     : null;
 
   assertSnapshotAccess(view, room, currentParticipant, userId);
 
-  return buildSnapshot(room, participants, contributionStats, userId, contributions);
+  return buildSnapshot(room, participants, contributionStats, userId, contributions, collectiveImage);
 }
 
 export async function createRoomForHost(userId: string, input: CreateJamInput) {
@@ -294,6 +312,8 @@ export async function createRoomForHost(userId: string, input: CreateJamInput) {
     if (participantError) {
       throw new JamApiError("The Jam room was created, but organizer access could not be saved.", 500, "host_create_failed");
     }
+
+    await ensureCollectiveImageSettings(room.id);
 
     return getRoomSnapshot(code, "control", userId);
   }
@@ -393,6 +413,8 @@ export async function startRoom(roomCode: string, userId: string) {
     throw new JamApiError("The Jam could not start. Try again.", 500, "start_failed");
   }
 
+  void maybeProcessCollectiveImage({ roomId: room.id, phase: "solo" }).catch(console.error);
+
   return getRoomSnapshot(room.code, "control", userId);
 }
 
@@ -426,6 +448,8 @@ export async function submitSoloContribution(roomCode: string, userId: string, i
   if (error) {
     throw new JamApiError("Your idea has not been sent yet. Try again in a moment.", 500, "contribution_create_failed");
   }
+
+  void maybeProcessCollectiveImage({ roomId: room.id, phase: room.phase }).catch(console.error);
 
   return getRoomSnapshot(room.code, "play", userId);
 }
@@ -470,6 +494,8 @@ export async function submitRemixContribution(roomCode: string, userId: string, 
     throw new JamApiError("Your remix has not been sent yet. Try again in a moment.", 500, "remix_create_failed");
   }
 
+  void maybeProcessCollectiveImage({ roomId: room.id, phase: room.phase }).catch(console.error);
+
   return getRoomSnapshot(room.code, "play", userId);
 }
 
@@ -510,5 +536,79 @@ export async function advanceRoom(roomCode: string, userId: string) {
     throw new JamApiError("The Jam could not move forward. Try again.", 500, "advance_failed");
   }
 
+  void maybeProcessCollectiveImage({ roomId: room.id, phase: nextPhase }).catch(console.error);
+
   return getRoomSnapshot(room.code, "control", userId);
+}
+
+export async function setCollectiveImageForRoom(roomCode: string, userId: string, input: CollectiveImageSettingsInput) {
+  const room = await findRoomByCode(roomCode);
+
+  if (!room) {
+    throw new JamApiError("No Jam uses that room code yet.", 404, "room_not_found");
+  }
+
+  if (room.host_user_id !== userId) {
+    throw new JamApiError("Only the organizer can change Collective Image.", 403, "host_only");
+  }
+
+  await updateCollectiveImageSettings(room.id, {
+    enabled: input.enabled,
+    paused: input.paused,
+    visibleOnStage: input.visibleOnStage,
+  });
+
+  if (input.enabled || input.paused === false) {
+    void maybeProcessCollectiveImage({ roomId: room.id, phase: room.phase }).catch(console.error);
+  }
+
+  return getRoomSnapshot(room.code, "control", userId);
+}
+
+export async function updateCollectiveImageNow(roomCode: string, userId: string) {
+  const room = await findRoomByCode(roomCode);
+
+  if (!room) {
+    throw new JamApiError("No Jam uses that room code yet.", 404, "room_not_found");
+  }
+
+  if (room.host_user_id !== userId) {
+    throw new JamApiError("Only the organizer can update Collective Image.", 403, "host_only");
+  }
+
+  await maybeProcessCollectiveImage({ roomId: room.id, phase: room.phase, force: true });
+
+  return getRoomSnapshot(room.code, "control", userId);
+}
+
+export async function addCollectiveImageFeedback(roomCode: string, userId: string, input: CollectiveImageFeedbackInput) {
+  const supabase = createSupabaseMutationClient();
+  const room = await findRoomByCode(roomCode);
+
+  if (!room) {
+    throw new JamApiError("No Jam uses that room code yet.", 404, "room_not_found");
+  }
+
+  const participants = await getParticipants(room.id);
+  const participant = participants.find((row) => row.user_id === userId && row.role === "participant");
+
+  if (!participant) {
+    throw new JamApiError("Join this Jam as a participant before shaping the image.", 403, "participant_only");
+  }
+
+  const { error } = await supabase.from("collective_image_feedback").insert({
+    room_id: room.id,
+    participant_id: participant.id,
+    action: input.action,
+    text: input.text,
+    region: input.region ?? null,
+  });
+
+  if (error) {
+    throw new JamApiError("Your image feedback has not been sent yet.", 500, "collective_image_feedback_failed");
+  }
+
+  void maybeProcessCollectiveImage({ roomId: room.id, phase: room.phase }).catch(console.error);
+
+  return getRoomSnapshot(room.code, "play", userId);
 }

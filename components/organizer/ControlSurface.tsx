@@ -10,18 +10,25 @@ import { useBrowserOrigin } from "@/components/jam/useBrowserOrigin";
 import { useJamRoom } from "@/components/jam/useJamRoom";
 import { ErrorBlock } from "@/components/ui/ErrorBlock";
 import { LoadingBlock } from "@/components/ui/LoadingBlock";
-import { advanceJam, broadcastJamChanged, startJam } from "@/lib/jam/client-api";
+import {
+  advanceJam,
+  broadcastJamChanged,
+  setCollectiveImageSettings,
+  startJam,
+  updateCollectiveImageNow,
+} from "@/lib/jam/client-api";
 import { phaseLabels } from "@/lib/jam/state-machine";
 import { cx } from "@/lib/cx";
 
 export function ControlSurface({ roomCode }: { roomCode: string }) {
   const { snapshot, membersOnline, realtimeState, isRefreshing, error, refresh, setSnapshot } = useJamRoom({
-      roomCode,
-      view: "control",
-    });
+    roomCode,
+    view: "control",
+  });
   const origin = useBrowserOrigin();
   const [isStarting, setIsStarting] = useState(false);
   const [isAdvancing, setIsAdvancing] = useState(false);
+  const [isChangingImage, setIsChangingImage] = useState(false);
   const [startError, setStartError] = useState<string | null>(null);
 
   const onlineParticipantIds = useMemo(
@@ -73,6 +80,42 @@ export function ControlSurface({ roomCode }: { roomCode: string }) {
       setStartError(advanceError instanceof Error ? advanceError.message : "The Jam could not move forward.");
     } finally {
       setIsAdvancing(false);
+    }
+  }
+
+  async function handleCollectiveImageSettings(input: {
+    enabled?: boolean;
+    paused?: boolean;
+    visibleOnStage?: boolean;
+  }) {
+    setIsChangingImage(true);
+    setStartError(null);
+
+    try {
+      const nextSnapshot = await setCollectiveImageSettings(activeSnapshot.room.code, input);
+      setSnapshot(nextSnapshot);
+      void broadcastJamChanged(nextSnapshot.room.code).catch(() => undefined);
+      await refresh();
+    } catch (settingsError) {
+      setStartError(settingsError instanceof Error ? settingsError.message : "Collective Image could not be changed.");
+    } finally {
+      setIsChangingImage(false);
+    }
+  }
+
+  async function handleCollectiveImageUpdate() {
+    setIsChangingImage(true);
+    setStartError(null);
+
+    try {
+      const nextSnapshot = await updateCollectiveImageNow(activeSnapshot.room.code);
+      setSnapshot(nextSnapshot);
+      void broadcastJamChanged(nextSnapshot.room.code).catch(() => undefined);
+      await refresh();
+    } catch (updateError) {
+      setStartError(updateError instanceof Error ? updateError.message : "Collective Image could not update right now.");
+    } finally {
+      setIsChangingImage(false);
     }
   }
 
@@ -208,6 +251,86 @@ export function ControlSurface({ roomCode }: { roomCode: string }) {
             <div>
               <p className="font-mono text-xs uppercase tracking-[0.22em] text-[var(--muted)]">Current phase</p>
               <p className="mt-2 text-3xl font-semibold">{phaseLabels[snapshot.room.phase]}</p>
+            </div>
+            <div className="grid gap-4 border-t border-[var(--line)] pt-5">
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <p className="font-mono text-xs uppercase tracking-[0.22em] text-[var(--muted)]">Collective Image</p>
+                  <p className="mt-2 text-sm text-[var(--muted)]">
+                    {snapshot.collectiveImage.enabled
+                      ? snapshot.collectiveImage.status === "processing"
+                        ? "Evolving now"
+                        : snapshot.collectiveImage.status === "error"
+                          ? "Visual temporarily unavailable"
+                          : snapshot.collectiveImage.currentVersion
+                            ? `Ready · V${snapshot.collectiveImage.currentVersion.versionNumber}`
+                            : "Waiting for enough remix input"
+                      : "Off by default"}
+                  </p>
+                </div>
+                <button
+                  onClick={() => handleCollectiveImageSettings({ enabled: !snapshot.collectiveImage.enabled })}
+                  disabled={isChangingImage}
+                  className={cx(
+                    "min-h-10 min-w-24 border px-3 font-mono text-[0.68rem] uppercase tracking-[0.16em] disabled:cursor-wait disabled:opacity-60",
+                    snapshot.collectiveImage.enabled
+                      ? "border-[var(--accent)] text-[var(--accent)]"
+                      : "border-[var(--line)] text-[var(--muted)]",
+                  )}
+                >
+                  {snapshot.collectiveImage.enabled ? "Enabled" : "Disabled"}
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  onClick={() => handleCollectiveImageSettings({ paused: !snapshot.collectiveImage.paused })}
+                  disabled={!snapshot.collectiveImage.enabled || isChangingImage}
+                  className="min-h-11 border border-[var(--line)] px-3 font-mono text-[0.68rem] uppercase tracking-[0.14em] text-[var(--paper)] disabled:cursor-not-allowed disabled:text-[var(--muted)]"
+                >
+                  {snapshot.collectiveImage.paused ? "Paused" : "Active"}
+                </button>
+                <button
+                  onClick={() =>
+                    handleCollectiveImageSettings({ visibleOnStage: !snapshot.collectiveImage.visibleOnStage })
+                  }
+                  disabled={!snapshot.collectiveImage.enabled || isChangingImage}
+                  className="min-h-11 border border-[var(--line)] px-3 font-mono text-[0.68rem] uppercase tracking-[0.14em] text-[var(--paper)] disabled:cursor-not-allowed disabled:text-[var(--muted)]"
+                >
+                  {snapshot.collectiveImage.visibleOnStage ? "On Stage" : "Hidden"}
+                </button>
+              </div>
+
+              <button
+                onClick={handleCollectiveImageUpdate}
+                disabled={!snapshot.collectiveImage.enabled || snapshot.room.phase === "solo" || isChangingImage}
+                className="min-h-11 border border-[var(--line)] px-3 font-mono text-[0.68rem] uppercase tracking-[0.14em] text-[var(--paper)] disabled:cursor-not-allowed disabled:text-[var(--muted)]"
+              >
+                {isChangingImage ? "Working" : "Update now"}
+              </button>
+
+              {snapshot.collectiveImage.versions.length ? (
+                <div className="grid gap-2">
+                  <p className="font-mono text-[0.68rem] uppercase tracking-[0.18em] text-[var(--muted)]">History</p>
+                  <div className="flex flex-wrap gap-2">
+                    {[...snapshot.collectiveImage.versions].reverse().map((version) => (
+                      <a
+                        key={version.id}
+                        href={version.imageUrl}
+                        target="_blank"
+                        className={cx(
+                          "inline-flex min-h-9 items-center border px-3 font-mono text-[0.68rem] uppercase tracking-[0.12em]",
+                          version.id === snapshot.collectiveImage.currentVersionId
+                            ? "border-[var(--accent)] text-[var(--accent)]"
+                            : "border-[var(--line)] text-[var(--muted)]",
+                        )}
+                      >
+                        V{version.versionNumber}
+                      </a>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
             </div>
           </div>
 

@@ -35,6 +35,60 @@ export type JamRoom = {
   endedAt: string | null;
 };
 
+export type CollectiveImageStatus = "waiting" | "ready" | "processing" | "error";
+
+export type CollectiveImageFeedbackAction = "ADD" | "REMOVE" | "MORE" | "LESS" | "WRONG_DIRECTION";
+
+export type VisualState = {
+  coreIdea: string | null;
+  setting: string[];
+  actors: string[];
+  objects: string[];
+  actions: string[];
+  spatialQualities: string[];
+  materials: string[];
+  atmosphere: string[];
+  emergingThemes: string[];
+  tensions: string[];
+  desiredChanges: string[];
+  thingsToAvoid: string[];
+  ambiguities: string[];
+  lastUpdatedAt: string | null;
+};
+
+export type VisualDelta = {
+  add: string[];
+  reduce: string[];
+  emphasize: string[];
+  avoid: string[];
+  note: string;
+};
+
+export type CollectiveImageVersion = {
+  id: string;
+  versionNumber: number;
+  imageUrl: string;
+  visualStateSnapshot: VisualState;
+  visualDelta: VisualDelta;
+  sourceContributionIds: string[];
+  sourceFeedbackIds: string[];
+  model: string;
+  generationKind: "generation" | "edit" | "placeholder";
+  createdAt: string;
+};
+
+export type CollectiveImageState = {
+  enabled: boolean;
+  paused: boolean;
+  visibleOnStage: boolean;
+  status: CollectiveImageStatus;
+  currentVersionId: string | null;
+  currentVersion: CollectiveImageVersion | null;
+  versions: CollectiveImageVersion[];
+  visualState: VisualState;
+  lastError: string | null;
+};
+
 export type LobbyParticipant = {
   id: string;
   nickname: string;
@@ -47,6 +101,7 @@ export type JamSnapshot = {
   room: JamRoom;
   participants: LobbyParticipant[];
   participant: LobbyParticipant | null;
+  collectiveImage: CollectiveImageState;
   remixPrompt: {
     contributionId: string;
     text: string;

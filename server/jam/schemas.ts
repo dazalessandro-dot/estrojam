@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { DURATION_MODES } from "@/types/jam";
+import type { CollectiveImageFeedbackAction } from "@/types/jam";
 
 export const createJamInputSchema = z.object({
   challenge: z
@@ -42,7 +43,36 @@ export const remixContributionInputSchema = z.object({
   moveId: z.string().min(1).max(80),
 });
 
+export const collectiveImageSettingsInputSchema = z.object({
+  enabled: z.boolean().optional(),
+  paused: z.boolean().optional(),
+  visibleOnStage: z.boolean().optional(),
+});
+
+export const collectiveImageFeedbackActionSchema = z.enum([
+  "ADD",
+  "REMOVE",
+  "MORE",
+  "LESS",
+  "WRONG_DIRECTION",
+] satisfies [CollectiveImageFeedbackAction, ...CollectiveImageFeedbackAction[]]);
+
+export const collectiveImageFeedbackInputSchema = z.object({
+  action: collectiveImageFeedbackActionSchema,
+  text: z.string().trim().min(1, "Tell us what feels wrong or missing.").max(280, "Keep image feedback short."),
+  region: z
+    .object({
+      x: z.number().min(0).max(1),
+      y: z.number().min(0).max(1),
+      width: z.number().min(0).max(1).optional(),
+      height: z.number().min(0).max(1).optional(),
+    })
+    .optional(),
+});
+
 export type CreateJamInput = z.infer<typeof createJamInputSchema>;
 export type JoinJamInput = z.infer<typeof joinJamInputSchema>;
 export type SoloContributionInput = z.infer<typeof soloContributionInputSchema>;
 export type RemixContributionInput = z.infer<typeof remixContributionInputSchema>;
+export type CollectiveImageSettingsInput = z.infer<typeof collectiveImageSettingsInputSchema>;
+export type CollectiveImageFeedbackInput = z.infer<typeof collectiveImageFeedbackInputSchema>;
