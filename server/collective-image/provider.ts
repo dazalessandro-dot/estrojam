@@ -1,6 +1,7 @@
 import "server-only";
 
 import { fal } from "@fal-ai/client";
+import { deflateSync } from "node:zlib";
 
 import type { VisualDelta, VisualState } from "@/types/jam";
 
@@ -124,9 +125,213 @@ export function placeholderCollectiveImageSvg(args: { visualState: VisualState; 
     return `<circle cx="${x}" cy="${y}" r="${r}" fill="none" stroke="${color}" stroke-width="${2 + (index % 3)}" opacity="${opacity}"/><path d="M${x - r - 8} ${y + r} C ${x - 4} ${y - r}, ${x + r} ${y + r + 12}, ${x + r + 24} ${y - 6}" fill="none" stroke="${color}" stroke-width="3" opacity="${Math.min(0.7, opacity + 0.12)}"/>`;
   });
   const baselineOffset = seed % 80;
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><rect width="${width}" height="${height}" fill="#f4f0e8"/><path d="M${width * 0.08} ${height * 0.7} C ${width * 0.2} ${height * 0.48}, ${width * 0.42} ${height * 0.82}, ${width * 0.62} ${height * 0.62} S ${width * 0.76} ${height * 0.48}, ${width * 0.92} ${height * (0.32 + baselineOffset / 600)}" fill="none" stroke="#071016" stroke-width="4"/><path d="M${width * 0.12} ${height * (0.28 + baselineOffset / 900)} C ${width * 0.28} ${height * 0.18}, ${width * 0.48} ${height * 0.23}, ${width * 0.62} ${height * 0.36} S ${width * 0.79} ${height * 0.52}, ${width * 0.88} ${height * 0.24}" fill="none" stroke="#6f7f58" stroke-width="5" opacity="0.55"/>${marks.join("")}</svg>`;
 
-  return `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`;
+  return `data:image/png;base64,${createPlaceholderPng({
+    width,
+    height,
+    seed,
+    baselineOffset,
+    marks,
+    motifs,
+  }).toString("base64")}`;
+}
+
+function createPlaceholderPng(args: {
+  width: number;
+  height: number;
+  seed: number;
+  baselineOffset: number;
+  marks: string[];
+  motifs: string[];
+}) {
+  const pixels = Buffer.alloc(args.width * args.height * 3);
+  fill(pixels, args.width, args.height, [244, 240, 232]);
+  const palette: Array<[number, number, number]> = [
+    [29, 42, 34],
+    [182, 91, 56],
+    [111, 127, 88],
+    [49, 86, 107],
+    [141, 107, 63],
+  ];
+
+  drawCurve(pixels, args.width, args.height, [
+    [args.width * 0.08, args.height * 0.7],
+    [args.width * 0.2, args.height * 0.48],
+    [args.width * 0.42, args.height * 0.82],
+    [args.width * 0.62, args.height * 0.62],
+    [args.width * 0.76, args.height * 0.48],
+    [args.width * 0.92, args.height * (0.32 + args.baselineOffset / 600)],
+  ], [7, 16, 22], 2);
+  drawCurve(pixels, args.width, args.height, [
+    [args.width * 0.12, args.height * (0.28 + args.baselineOffset / 900)],
+    [args.width * 0.28, args.height * 0.18],
+    [args.width * 0.48, args.height * 0.23],
+    [args.width * 0.62, args.height * 0.36],
+    [args.width * 0.79, args.height * 0.52],
+    [args.width * 0.88, args.height * 0.24],
+  ], [111, 127, 88], 2);
+
+  args.motifs.forEach((motif, index) => {
+    const hash = stableHash(`${motif}:${index}:${args.seed}`);
+    const x = 42 + (hash % Math.max(80, args.width - 84));
+    const y = 52 + ((hash >>> 7) % Math.max(80, args.height - 104));
+    const r = 12 + ((hash >>> 13) % 28);
+    const color = palette[hash % palette.length];
+
+    if (motif.startsWith("less ")) {
+      drawLine(pixels, args.width, args.height, x - r, y - r, x + r, y + r, color, 2);
+      drawLine(pixels, args.width, args.height, x + r, y - r, x - r, y + r, color, 2);
+      return;
+    }
+
+    drawCircle(pixels, args.width, args.height, x, y, r, color, 2);
+    drawCurve(pixels, args.width, args.height, [
+      [x - r - 8, y + r],
+      [x - 4, y - r],
+      [x + r, y + r + 12],
+      [x + r + 24, y - 6],
+    ], color, 2);
+  });
+
+  return encodePng(args.width, args.height, pixels);
+}
+
+function fill(pixels: Buffer, width: number, height: number, color: [number, number, number]) {
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      setPixel(pixels, width, height, x, y, color);
+    }
+  }
+}
+
+function setPixel(pixels: Buffer, width: number, height: number, x: number, y: number, color: [number, number, number]) {
+  const px = Math.round(x);
+  const py = Math.round(y);
+
+  if (px < 0 || py < 0 || px >= width || py >= height) {
+    return;
+  }
+
+  const index = (py * width + px) * 3;
+  pixels[index] = color[0];
+  pixels[index + 1] = color[1];
+  pixels[index + 2] = color[2];
+}
+
+function drawLine(
+  pixels: Buffer,
+  width: number,
+  height: number,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  color: [number, number, number],
+  stroke = 1,
+) {
+  const steps = Math.max(Math.abs(x2 - x1), Math.abs(y2 - y1), 1);
+
+  for (let step = 0; step <= steps; step += 1) {
+    const t = step / steps;
+    const x = x1 + (x2 - x1) * t;
+    const y = y1 + (y2 - y1) * t;
+
+    for (let dx = -stroke; dx <= stroke; dx += 1) {
+      for (let dy = -stroke; dy <= stroke; dy += 1) {
+        if (dx * dx + dy * dy <= stroke * stroke) {
+          setPixel(pixels, width, height, x + dx, y + dy, color);
+        }
+      }
+    }
+  }
+}
+
+function drawCurve(
+  pixels: Buffer,
+  width: number,
+  height: number,
+  points: Array<[number, number]>,
+  color: [number, number, number],
+  stroke = 1,
+) {
+  for (let index = 0; index < points.length - 1; index += 1) {
+    drawLine(pixels, width, height, points[index][0], points[index][1], points[index + 1][0], points[index + 1][1], color, stroke);
+  }
+}
+
+function drawCircle(
+  pixels: Buffer,
+  width: number,
+  height: number,
+  cx: number,
+  cy: number,
+  radius: number,
+  color: [number, number, number],
+  stroke = 1,
+) {
+  for (let angle = 0; angle < Math.PI * 2; angle += 0.01) {
+    const x = cx + Math.cos(angle) * radius;
+    const y = cy + Math.sin(angle) * radius;
+
+    for (let offset = -stroke; offset <= stroke; offset += 1) {
+      setPixel(pixels, width, height, x + offset, y, color);
+      setPixel(pixels, width, height, x, y + offset, color);
+    }
+  }
+}
+
+function encodePng(width: number, height: number, pixels: Buffer) {
+  const raw = Buffer.alloc((width * 3 + 1) * height);
+
+  for (let y = 0; y < height; y += 1) {
+    const rowStart = y * (width * 3 + 1);
+    raw[rowStart] = 0;
+    pixels.copy(raw, rowStart + 1, y * width * 3, (y + 1) * width * 3);
+  }
+
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 2;
+
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    pngChunk("IHDR", ihdr),
+    pngChunk("IDAT", deflateSync(raw)),
+    pngChunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+
+function pngChunk(type: string, data: Buffer) {
+  const typeBuffer = Buffer.from(type);
+  const chunk = Buffer.alloc(12 + data.length);
+  chunk.writeUInt32BE(data.length, 0);
+  typeBuffer.copy(chunk, 4);
+  data.copy(chunk, 8);
+  chunk.writeUInt32BE(crc32(Buffer.concat([typeBuffer, data])), data.length + 8);
+
+  return chunk;
+}
+
+const crcTable = new Uint32Array(256).map((_, index) => {
+  let value = index;
+
+  for (let bit = 0; bit < 8; bit += 1) {
+    value = value & 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1;
+  }
+
+  return value >>> 0;
+});
+
+function crc32(buffer: Buffer) {
+  let crc = 0xffffffff;
+
+  for (const byte of buffer) {
+    crc = crcTable[(crc ^ byte) & 0xff] ^ (crc >>> 8);
+  }
+
+  return (crc ^ 0xffffffff) >>> 0;
 }
 
 function stableHash(value: string) {
@@ -191,7 +396,7 @@ async function runFalImageToImage(args: {
     } satisfies CollectiveImageResult;
   }
 
-  const image = await imageUrlToBlob(args.previousImageUrl);
+  let image = await imageUrlToBlob(args.previousImageUrl);
 
   if (!image) {
     return {
@@ -201,6 +406,10 @@ async function runFalImageToImage(args: {
       generationKind: "placeholder",
       latencyMs: Date.now() - started,
     } satisfies CollectiveImageResult;
+  }
+
+  if (image.type.includes("svg")) {
+    image = dataUrlToBlob(placeholderCollectiveImageSvg(args)) ?? image;
   }
 
   fal.config({ credentials: key });
