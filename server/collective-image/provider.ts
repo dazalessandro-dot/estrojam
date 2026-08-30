@@ -97,15 +97,47 @@ export function buildCollectiveImagePrompt(args: { visualState: VisualState; vis
 export function placeholderCollectiveImageSvg(args: { visualState: VisualState; visualDelta: VisualDelta; width?: number; height?: number }) {
   const width = args.width ?? collectiveImageWidth();
   const height = args.height ?? collectiveImageHeight();
-  const motifs = [...args.visualState.emergingThemes, ...args.visualDelta.add].slice(0, 10);
-  const marks = motifs.map((_, index) => {
-    const x = 48 + ((index * 83) % Math.max(80, width - 96));
-    const y = 58 + ((index * 67) % Math.max(80, height - 116));
-    return `<circle cx="${x}" cy="${y}" r="${16 + (index % 3) * 9}" fill="none" stroke="#1d2a22" stroke-width="2" opacity="${0.22 + index * 0.045}"/><path d="M${x - 24} ${y + 24} C ${x - 8} ${y + 2}, ${x + 28} ${y + 34}, ${x + 48} ${y - 4}" fill="none" stroke="#b65b38" stroke-width="3" opacity="0.55"/>`;
+  const motifs = [
+    args.visualState.coreIdea ?? "",
+    ...args.visualState.emergingThemes,
+    ...args.visualState.objects,
+    ...args.visualDelta.add,
+    ...args.visualDelta.reduce.map((item) => `less ${item}`),
+    ...args.visualDelta.emphasize,
+  ]
+    .filter(Boolean)
+    .slice(-14);
+  const seed = stableHash([args.visualDelta.note, ...motifs].join("|"));
+  const palette = ["#1d2a22", "#b65b38", "#6f7f58", "#31566b", "#8d6b3f"];
+  const marks = motifs.map((motif, index) => {
+    const hash = stableHash(`${motif}:${index}:${seed}`);
+    const x = 42 + (hash % Math.max(80, width - 84));
+    const y = 52 + ((hash >>> 7) % Math.max(80, height - 104));
+    const r = 12 + ((hash >>> 13) % 28);
+    const color = palette[hash % palette.length];
+    const opacity = 0.26 + ((hash >>> 19) % 30) / 100;
+
+    if (motif.startsWith("less ")) {
+      return `<path d="M${x - r} ${y - r} L${x + r} ${y + r} M${x + r} ${y - r} L${x - r} ${y + r}" fill="none" stroke="${color}" stroke-width="3" opacity="${opacity}"/>`;
+    }
+
+    return `<circle cx="${x}" cy="${y}" r="${r}" fill="none" stroke="${color}" stroke-width="${2 + (index % 3)}" opacity="${opacity}"/><path d="M${x - r - 8} ${y + r} C ${x - 4} ${y - r}, ${x + r} ${y + r + 12}, ${x + r + 24} ${y - 6}" fill="none" stroke="${color}" stroke-width="3" opacity="${Math.min(0.7, opacity + 0.12)}"/>`;
   });
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><rect width="${width}" height="${height}" fill="#f4f0e8"/><path d="M${width * 0.1} ${height * 0.72} C ${width * 0.26} ${height * 0.52}, ${width * 0.42} ${height * 0.82}, ${width * 0.62} ${height * 0.64} S ${width * 0.82} ${height * 0.52}, ${width * 0.9} ${height * 0.36}" fill="none" stroke="#071016" stroke-width="4"/><path d="M${width * 0.14} ${height * 0.34} C ${width * 0.27} ${height * 0.2}, ${width * 0.48} ${height * 0.23}, ${width * 0.6} ${height * 0.35} S ${width * 0.8} ${height * 0.5}, ${width * 0.86} ${height * 0.25}" fill="none" stroke="#6f7f58" stroke-width="5" opacity="0.55"/>${marks.join("")}</svg>`;
+  const baselineOffset = seed % 80;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><rect width="${width}" height="${height}" fill="#f4f0e8"/><path d="M${width * 0.08} ${height * 0.7} C ${width * 0.2} ${height * 0.48}, ${width * 0.42} ${height * 0.82}, ${width * 0.62} ${height * 0.62} S ${width * 0.76} ${height * 0.48}, ${width * 0.92} ${height * (0.32 + baselineOffset / 600)}" fill="none" stroke="#071016" stroke-width="4"/><path d="M${width * 0.12} ${height * (0.28 + baselineOffset / 900)} C ${width * 0.28} ${height * 0.18}, ${width * 0.48} ${height * 0.23}, ${width * 0.62} ${height * 0.36} S ${width * 0.79} ${height * 0.52}, ${width * 0.88} ${height * 0.24}" fill="none" stroke="#6f7f58" stroke-width="5" opacity="0.55"/>${marks.join("")}</svg>`;
 
   return `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`;
+}
+
+function stableHash(value: string) {
+  let hash = 2166136261;
+
+  for (let index = 0; index < value.length; index += 1) {
+    hash ^= value.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+
+  return hash >>> 0;
 }
 
 function dataUrlToBlob(dataUrl: string) {
@@ -173,44 +205,56 @@ async function runFalImageToImage(args: {
 
   fal.config({ credentials: key });
 
-  const result = await fal.subscribe(model, {
-    input: {
-      image_url: image,
-      prompt: buildCollectiveImagePrompt({
-        visualState: args.visualState,
-        visualDelta: args.visualDelta,
-        hasPreviousImage: args.generationKind === "evolve",
-      }),
-      negative_prompt: "photorealistic, cinematic, polished advertising, readable text, logo, final product render, hyper detailed",
-      image_size: {
-        width: collectiveImageWidth(),
-        height: collectiveImageHeight(),
+  try {
+    const result = await fal.subscribe(model, {
+      input: {
+        image_url: image,
+        prompt: buildCollectiveImagePrompt({
+          visualState: args.visualState,
+          visualDelta: args.visualDelta,
+          hasPreviousImage: args.generationKind === "evolve",
+        }),
+        negative_prompt: "photorealistic, cinematic, polished advertising, readable text, logo, final product render, hyper detailed",
+        image_size: {
+          width: collectiveImageWidth(),
+          height: collectiveImageHeight(),
+        },
+        num_images: 1,
+        num_inference_steps: liveSteps(),
+        guidance_scale: DEFAULT_GUIDANCE_SCALE,
+        strength: imageStrength(),
+        format: "jpeg",
+        sync_mode: true,
+        expand_prompt: false,
+        enable_safety_checker: true,
       },
-      num_images: 1,
-      num_inference_steps: liveSteps(),
-      guidance_scale: DEFAULT_GUIDANCE_SCALE,
-      strength: imageStrength(),
-      format: "jpeg",
-      sync_mode: true,
-      expand_prompt: false,
-      enable_safety_checker: true,
-    },
-    logs: false,
-  });
+      logs: false,
+    });
 
-  const imageUrl = firstOutputImageUrl(result);
+    const imageUrl = firstOutputImageUrl(result);
 
-  if (!imageUrl) {
-    throw new Error("fal Fast LCM returned no image.");
+    if (!imageUrl) {
+      throw new Error("fal Fast LCM returned no image.");
+    }
+
+    return {
+      imageUrl,
+      provider: "fal-fast-lcm",
+      model,
+      generationKind: args.generationKind,
+      latencyMs: Date.now() - started,
+    } satisfies CollectiveImageResult;
+  } catch (error) {
+    console.warn("Collective Image fal unavailable; using local visual fallback.", error);
+
+    return {
+      imageUrl: placeholderCollectiveImageSvg(args),
+      provider: "local-placeholder",
+      model: "local-placeholder",
+      generationKind: "placeholder",
+      latencyMs: Date.now() - started,
+    } satisfies CollectiveImageResult;
   }
-
-  return {
-    imageUrl,
-    provider: "fal-fast-lcm",
-    model,
-    generationKind: args.generationKind,
-    latencyMs: Date.now() - started,
-  } satisfies CollectiveImageResult;
 }
 
 export class FalFastLCMProvider implements CollectiveImageProvider {
