@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import Image from "next/image";
 import { useMemo, useState } from "react";
 
 import { ConnectionStatus } from "@/components/jam/ConnectionStatus";
@@ -303,11 +304,31 @@ export function ControlSurface({ roomCode }: { roomCode: string }) {
 
               <button
                 onClick={handleCollectiveImageUpdate}
-                disabled={!snapshot.collectiveImage.enabled || snapshot.room.phase === "solo" || isChangingImage}
+                disabled={!snapshot.collectiveImage.enabled || isChangingImage}
                 className="min-h-11 border border-[var(--line)] px-3 font-mono text-[0.68rem] uppercase tracking-[0.14em] text-[var(--paper)] disabled:cursor-not-allowed disabled:text-[var(--muted)]"
               >
                 {isChangingImage ? "Working" : "Update now"}
               </button>
+
+              {snapshot.collectiveImage.currentVersion ? (
+                <a
+                  href={snapshot.collectiveImage.currentVersion.imageUrl}
+                  target="_blank"
+                  className="grid gap-2 border border-[var(--line)] p-2"
+                >
+                  <Image
+                    src={snapshot.collectiveImage.currentVersion.imageUrl}
+                    alt="Collective Image preview"
+                    width={512}
+                    height={512}
+                    unoptimized
+                    className="aspect-square w-full object-cover"
+                  />
+                  <span className="font-mono text-[0.68rem] uppercase tracking-[0.14em] text-[var(--muted)]">
+                    Open V{snapshot.collectiveImage.currentVersion.versionNumber}
+                  </span>
+                </a>
+              ) : null}
 
               {snapshot.collectiveImage.versions.length ? (
                 <div className="grid gap-2">

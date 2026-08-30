@@ -206,8 +206,8 @@ async function getProcessingInputs(roomId: string, phase: JamPhase) {
   };
 }
 
-export async function maybeProcessCollectiveImage(args: { roomId: string; phase: JamPhase; force?: boolean }) {
-  if (!canShowCollectiveImageInPhase(args.phase)) {
+export async function maybeProcessCollectiveImage(args: { roomId: string; phase: JamPhase; force?: boolean; seedPrompt?: string }) {
+  if (!args.force && !canShowCollectiveImageInPhase(args.phase)) {
     return { status: "skipped" as const, reason: "phase" };
   }
 
@@ -246,7 +246,19 @@ export async function maybeProcessCollectiveImage(args: { roomId: string; phase:
       force: args.force,
     });
 
-    if (!shouldGenerate || (inputs.pendingContributions.length === 0 && inputs.pendingFeedback.length === 0)) {
+    const seedContributions =
+      inputs.pendingContributions.length === 0 && args.force && args.seedPrompt
+        ? [
+            {
+              id: "prompt",
+              participant_id: "organizer",
+              phase: args.phase,
+              text: args.seedPrompt,
+            } satisfies ContributionInput,
+          ]
+        : inputs.pendingContributions;
+
+    if (!shouldGenerate || (seedContributions.length === 0 && inputs.pendingFeedback.length === 0)) {
       await supabase
         .from("collective_image_settings")
         .update({ status: lock.current_version_id ? "ready" : "waiting", processing_started_at: null, updated_at: new Date().toISOString() })
@@ -257,7 +269,7 @@ export async function maybeProcessCollectiveImage(args: { roomId: string; phase:
     const now = new Date().toISOString();
     const { visualState, visualDelta } = reduceVisualState({
       current: lock.visual_state ?? initialVisualState,
-      contributions: inputs.pendingContributions,
+      contributions: seedContributions,
       feedback: inputs.pendingFeedback,
       now,
     });
@@ -361,4 +373,3 @@ export async function maybeProcessCollectiveImage(args: { roomId: string; phase:
     return { status: "error" as const, error: message };
   }
 }
-

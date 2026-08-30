@@ -20,6 +20,17 @@ describe("Collective Image state", () => {
         hasCurrentVersion: false,
       }),
     ).toBe(false);
+    expect(
+      shouldGenerateFirstImage({
+        enabled: true,
+        paused: false,
+        phase: "solo",
+        activeParticipantCount: 0,
+        contributingParticipantCount: 0,
+        hasCurrentVersion: false,
+        force: true,
+      }),
+    ).toBe(true);
   });
 
   it("does nothing when disabled or paused", () => {
@@ -45,14 +56,14 @@ describe("Collective Image state", () => {
     ).toBe(false);
   });
 
-  it("waits for the first-image threshold unless the organizer forces an update", () => {
+  it("can create the first image after one contribution or from an organizer-forced prompt", () => {
     expect(
       shouldGenerateFirstImage({
         enabled: true,
         paused: false,
         phase: "remix_1",
         activeParticipantCount: 8,
-        contributingParticipantCount: 1,
+        contributingParticipantCount: 0,
         hasCurrentVersion: false,
       }),
     ).toBe(false);
@@ -62,7 +73,7 @@ describe("Collective Image state", () => {
         paused: false,
         phase: "remix_1",
         activeParticipantCount: 8,
-        contributingParticipantCount: 3,
+        contributingParticipantCount: 1,
         hasCurrentVersion: false,
       }),
     ).toBe(true);
@@ -79,27 +90,27 @@ describe("Collective Image state", () => {
     ).toBe(true);
   });
 
-  it("allows fewer than three active contributors in small rooms", () => {
+  it("works for a one-person room", () => {
     expect(
       shouldGenerateFirstImage({
         enabled: true,
         paused: false,
         phase: "remix_1",
-        activeParticipantCount: 2,
+        activeParticipantCount: 1,
         contributingParticipantCount: 1,
         hasCurrentVersion: false,
       }),
-    ).toBe(false);
+    ).toBe(true);
     expect(
       shouldGenerateFirstImage({
         enabled: true,
         paused: false,
         phase: "remix_1",
-        activeParticipantCount: 2,
-        contributingParticipantCount: 2,
+        activeParticipantCount: 0,
+        contributingParticipantCount: 0,
         hasCurrentVersion: false,
       }),
-    ).toBe(true);
+    ).toBe(false);
   });
 
   it("batches new input into one semantic delta for the next version", () => {

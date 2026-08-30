@@ -413,7 +413,7 @@ export async function startRoom(roomCode: string, userId: string) {
     throw new JamApiError("The Jam could not start. Try again.", 500, "start_failed");
   }
 
-  void maybeProcessCollectiveImage({ roomId: room.id, phase: "solo" }).catch(console.error);
+  void maybeProcessCollectiveImage({ roomId: room.id, phase: "solo", seedPrompt: room.challenge }).catch(console.error);
 
   return getRoomSnapshot(room.code, "control", userId);
 }
@@ -449,7 +449,7 @@ export async function submitSoloContribution(roomCode: string, userId: string, i
     throw new JamApiError("Your idea has not been sent yet. Try again in a moment.", 500, "contribution_create_failed");
   }
 
-  void maybeProcessCollectiveImage({ roomId: room.id, phase: room.phase }).catch(console.error);
+  void maybeProcessCollectiveImage({ roomId: room.id, phase: room.phase, seedPrompt: room.challenge }).catch(console.error);
 
   return getRoomSnapshot(room.code, "play", userId);
 }
@@ -494,7 +494,7 @@ export async function submitRemixContribution(roomCode: string, userId: string, 
     throw new JamApiError("Your remix has not been sent yet. Try again in a moment.", 500, "remix_create_failed");
   }
 
-  void maybeProcessCollectiveImage({ roomId: room.id, phase: room.phase }).catch(console.error);
+  void maybeProcessCollectiveImage({ roomId: room.id, phase: room.phase, seedPrompt: room.challenge }).catch(console.error);
 
   return getRoomSnapshot(room.code, "play", userId);
 }
@@ -536,7 +536,7 @@ export async function advanceRoom(roomCode: string, userId: string) {
     throw new JamApiError("The Jam could not move forward. Try again.", 500, "advance_failed");
   }
 
-  void maybeProcessCollectiveImage({ roomId: room.id, phase: nextPhase }).catch(console.error);
+  void maybeProcessCollectiveImage({ roomId: room.id, phase: nextPhase, seedPrompt: room.challenge }).catch(console.error);
 
   return getRoomSnapshot(room.code, "control", userId);
 }
@@ -559,7 +559,7 @@ export async function setCollectiveImageForRoom(roomCode: string, userId: string
   });
 
   if (input.enabled || input.paused === false) {
-    void maybeProcessCollectiveImage({ roomId: room.id, phase: room.phase }).catch(console.error);
+    void maybeProcessCollectiveImage({ roomId: room.id, phase: room.phase, seedPrompt: room.challenge }).catch(console.error);
   }
 
   return getRoomSnapshot(room.code, "control", userId);
@@ -576,7 +576,7 @@ export async function updateCollectiveImageNow(roomCode: string, userId: string)
     throw new JamApiError("Only the organizer can update Collective Image.", 403, "host_only");
   }
 
-  await maybeProcessCollectiveImage({ roomId: room.id, phase: room.phase, force: true });
+  await maybeProcessCollectiveImage({ roomId: room.id, phase: room.phase, force: true, seedPrompt: room.challenge });
 
   return getRoomSnapshot(room.code, "control", userId);
 }
@@ -608,7 +608,7 @@ export async function addCollectiveImageFeedback(roomCode: string, userId: strin
     throw new JamApiError("Your image feedback has not been sent yet.", 500, "collective_image_feedback_failed");
   }
 
-  void maybeProcessCollectiveImage({ roomId: room.id, phase: room.phase }).catch(console.error);
+  void maybeProcessCollectiveImage({ roomId: room.id, phase: room.phase, seedPrompt: room.challenge }).catch(console.error);
 
   return getRoomSnapshot(room.code, "play", userId);
 }

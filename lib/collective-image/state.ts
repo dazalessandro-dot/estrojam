@@ -65,7 +65,7 @@ export function shouldGenerateFirstImage(args: {
   hasCurrentVersion: boolean;
   force?: boolean;
 }) {
-  if (!args.enabled || args.paused || !canShowCollectiveImageInPhase(args.phase)) {
+  if (!args.enabled || args.paused) {
     return false;
   }
 
@@ -73,12 +73,15 @@ export function shouldGenerateFirstImage(args: {
     return true;
   }
 
+  if (!canShowCollectiveImageInPhase(args.phase)) {
+    return false;
+  }
+
   if (args.hasCurrentVersion) {
     return args.contributingParticipantCount > 0;
   }
 
-  const threshold = args.activeParticipantCount < 3 ? Math.max(1, args.activeParticipantCount) : 3;
-  return args.contributingParticipantCount >= threshold;
+  return args.contributingParticipantCount >= 1;
 }
 
 function uniqueAppend(current: string[], additions: string[], limit = 10) {
@@ -151,4 +154,3 @@ export function reduceVisualState(args: {
     },
   };
 }
-
