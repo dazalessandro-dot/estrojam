@@ -104,14 +104,35 @@ function defaultSettings(): SettingsRow {
 
 export async function ensureCollectiveImageSettings(roomId: string) {
   const supabase = createSupabaseMutationClient();
+
+  const { data: existing, error: existingError } = await supabase
+    .from("collective_image_settings")
+    .select("*")
+    .eq("room_id", roomId)
+    .maybeSingle();
+
+  if (existing) {
+    return existing as SettingsRow;
+  }
+
+  if (existingError) {
+    return { ...defaultSettings(), room_id: roomId };
+  }
+
   const { data, error } = await supabase
     .from("collective_image_settings")
-    .upsert({ room_id: roomId }, { onConflict: "room_id", ignoreDuplicates: true })
+    .insert({ room_id: roomId })
     .select("*")
     .single();
 
   if (error) {
-    return { ...defaultSettings(), room_id: roomId };
+    const { data: racedSettings } = await supabase
+      .from("collective_image_settings")
+      .select("*")
+      .eq("room_id", roomId)
+      .maybeSingle();
+
+    return (racedSettings as SettingsRow | null) ?? { ...defaultSettings(), room_id: roomId };
   }
 
   return data as SettingsRow;
