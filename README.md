@@ -39,6 +39,7 @@ Create or wake an active Supabase project, then run:
 -- Paste the contents of:
 -- supabase/migrations/20260823000000_estro_jam_foundation.sql
 -- supabase/migrations/20260828192206_collective_image.sql
+-- supabase/migrations/20260830062253_facilitation_interventions.sql
 ```
 
 Enable anonymous sign-ins in Supabase Auth.
@@ -50,13 +51,14 @@ NEXT_PUBLIC_SUPABASE_URL=your-project-url
 NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=your-public-or-anon-key
 SUPABASE_SECRET_KEY=your-secret-or-service-role-key
 OPENAI_API_KEY=your-openai-api-key
+OPENAI_TEXT_MODEL=gpt-4o-mini
 OPENAI_IMAGE_MODEL=gpt-image-1
 COLLECTIVE_IMAGE_MIN_UPDATE_INTERVAL_MS=10000
 ```
 
 The app also accepts `NEXT_PUBLIC_SUPABASE_ANON_KEY` and `SUPABASE_SERVICE_ROLE_KEY`.
 
-`OPENAI_API_KEY`, `OPENAI_IMAGE_MODEL`, and `COLLECTIVE_IMAGE_MIN_UPDATE_INTERVAL_MS` are server-side only. Never add a `NEXT_PUBLIC_OPENAI_API_KEY`.
+`OPENAI_API_KEY`, `OPENAI_TEXT_MODEL`, `OPENAI_IMAGE_MODEL`, and `COLLECTIVE_IMAGE_MIN_UPDATE_INTERVAL_MS` are server-side only. Never add a `NEXT_PUBLIC_OPENAI_API_KEY`.
 
 ## Netlify
 
@@ -66,6 +68,7 @@ In Netlify, add these environment variables under Site configuration -> Environm
 - `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` or `NEXT_PUBLIC_SUPABASE_ANON_KEY`
 - `SUPABASE_SECRET_KEY` or `SUPABASE_SERVICE_ROLE_KEY`
 - `OPENAI_API_KEY`
+- `OPENAI_TEXT_MODEL`
 - `OPENAI_IMAGE_MODEL`
 - `COLLECTIVE_IMAGE_MIN_UPDATE_INTERVAL_MS`
 
@@ -73,7 +76,7 @@ Keep the secret/service-role key server-only. Do not prefix it with `NEXT_PUBLIC
 
 Redeploy after saving environment variables because `NEXT_PUBLIC_*` values are baked into the browser bundle.
 
-Collective Image is optional and defaults to off. Without `OPENAI_API_KEY`, local development uses a deterministic placeholder image so the workflow can still be tested, but production needs `OPENAI_API_KEY` for real image generation and editing.
+Collective Image, Bias Breaker, and Field Inject are optional. Without `OPENAI_API_KEY`, local development uses deterministic fallbacks so the facilitation flows can still be tested, but production needs `OPENAI_API_KEY` for real AI suggestions and image generation/editing.
 
 ## Routes
 

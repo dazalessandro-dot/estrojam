@@ -1,7 +1,13 @@
 "use client";
 
 import { createClient, ensureAnonymousSession } from "@/lib/supabase/client";
-import type { CollectiveImageFeedbackAction, DurationMode, JamSnapshot, JamView } from "@/types/jam";
+import type {
+  CollectiveImageFeedbackAction,
+  DurationMode,
+  FacilitationInterventionType,
+  JamSnapshot,
+  JamView,
+} from "@/types/jam";
 
 type ApiResult<T> = {
   snapshot?: T;
@@ -20,6 +26,28 @@ async function authedFetch<T>(path: string, init?: RequestInit) {
       authorization: `Bearer ${accessToken}`,
       ...init?.headers,
     },
+  });
+  const payload = (await response.json()) as ApiResult<T>;
+
+  if (!response.ok) {
+    throw new Error(payload.error?.message ?? "The Jam could not complete that action.");
+  }
+
+  if (!payload.snapshot) {
+    throw new Error("The Jam response was incomplete. Try again.");
+  }
+
+  return payload.snapshot;
+}
+
+async function authedFormFetch<T>(path: string, body: FormData) {
+  const { accessToken } = await ensureAnonymousSession();
+  const response = await fetch(path, {
+    method: "POST",
+    headers: {
+      authorization: `Bearer ${accessToken}`,
+    },
+    body,
   });
   const payload = (await response.json()) as ApiResult<T>;
 
@@ -101,6 +129,67 @@ export async function sendCollectiveImageFeedback(
     method: "POST",
     body: JSON.stringify(input),
   });
+}
+
+export async function createFacilitationIntervention(
+  roomCode: string,
+  input: { type: FacilitationInterventionType; mode?: "new" | "regenerate"; interventionId?: string },
+) {
+  return authedFetch<JamSnapshot>(`/api/jam/${roomCode}/interventions`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export async function selectFacilitationInterventionOption(
+  roomCode: string,
+  interventionId: string,
+  optionId: string,
+) {
+  return authedFetch<JamSnapshot>(`/api/jam/${roomCode}/interventions/${interventionId}`, {
+    method: "POST",
+    body: JSON.stringify({ action: "select", optionId }),
+  });
+}
+
+export async function launchFacilitationIntervention(roomCode: string, interventionId: string) {
+  return authedFetch<JamSnapshot>(`/api/jam/${roomCode}/interventions/${interventionId}`, {
+    method: "POST",
+    body: JSON.stringify({ action: "launch" }),
+  });
+}
+
+export async function completeFacilitationIntervention(roomCode: string, interventionId: string) {
+  return authedFetch<JamSnapshot>(`/api/jam/${roomCode}/interventions/${interventionId}`, {
+    method: "POST",
+    body: JSON.stringify({ action: "complete" }),
+  });
+}
+
+export async function cancelFacilitationIntervention(roomCode: string, interventionId: string) {
+  return authedFetch<JamSnapshot>(`/api/jam/${roomCode}/interventions/${interventionId}`, {
+    method: "POST",
+    body: JSON.stringify({ action: "cancel" }),
+  });
+}
+
+export async function submitBiasBreakerIdea(roomCode: string, interventionId: string, text: string) {
+  return authedFetch<JamSnapshot>(`/api/jam/${roomCode}/interventions/${interventionId}/contributions`, {
+    method: "POST",
+    body: JSON.stringify({ text }),
+  });
+}
+
+export async function submitFieldInjectReference(
+  roomCode: string,
+  interventionId: string,
+  input: { image: File; explanation: string },
+) {
+  const formData = new FormData();
+  formData.set("image", input.image);
+  formData.set("explanation", input.explanation);
+
+  return authedFormFetch<JamSnapshot>(`/api/jam/${roomCode}/interventions/${interventionId}/field-submissions`, formData);
 }
 
 export async function fetchJamSnapshot(roomCode: string, view: JamView) {

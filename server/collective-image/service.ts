@@ -33,6 +33,7 @@ type VersionRow = {
   visual_delta: VisualDelta;
   source_contribution_ids: string[];
   source_feedback_ids: string[];
+  source_field_submission_ids?: string[];
   model: string;
   generation_kind: CollectiveImageVersion["generationKind"];
   created_at: string;
@@ -53,6 +54,16 @@ type FeedbackInput = {
   created_at?: string;
 };
 
+type FieldInput = {
+  id: string;
+  explanation: string;
+  creative_principle?: {
+    principle?: string;
+    keywords?: string[];
+  };
+  created_at?: string;
+};
+
 const staleProcessingMs = 90_000;
 
 function minUpdateIntervalMs() {
@@ -69,6 +80,7 @@ function mapVersion(row: VersionRow): CollectiveImageVersion {
     visualDelta: row.visual_delta,
     sourceContributionIds: row.source_contribution_ids ?? [],
     sourceFeedbackIds: row.source_feedback_ids ?? [],
+    sourceFieldSubmissionIds: row.source_field_submission_ids ?? [],
     model: row.model,
     generationKind: row.generation_kind,
     createdAt: row.created_at,
@@ -178,28 +190,35 @@ async function tryAcquireProcessingLock(roomId: string) {
 
 async function getProcessingInputs(roomId: string, phase: JamPhase) {
   const supabase = createSupabaseMutationClient();
-  const [contributionsResult, feedbackResult, versionsResult] = await Promise.all([
+  const [contributionsResult, feedbackResult, fieldResult, versionsResult] = await Promise.all([
     supabase
       .from("contributions")
       .select("id, participant_id, phase, text, created_at")
       .eq("room_id", roomId)
       .in("phase", ["remix_1", "remix_2", "remix_3", "shape", "gallery", "pick", "result"]),
     supabase.from("collective_image_feedback").select("id, action, text, created_at").eq("room_id", roomId).is("processed_at", null),
+    supabase
+      .from("field_inject_submissions")
+      .select("id, explanation, creative_principle, created_at")
+      .eq("room_id", roomId),
     supabase.from("collective_image_versions").select("*").eq("room_id", roomId).order("version_number", { ascending: false }),
   ]);
 
   const versions = ((versionsResult.data ?? []) as VersionRow[]).map(mapVersion);
   const processedContributionIds = new Set(versions.flatMap((version) => version.sourceContributionIds));
+  const processedFieldIds = new Set(versions.flatMap((version) => version.sourceFieldSubmissionIds));
   const pendingContributions = ((contributionsResult.data ?? []) as ContributionInput[]).filter(
     (contribution) => !processedContributionIds.has(contribution.id),
   );
   const pendingFeedback = (feedbackResult.data ?? []) as FeedbackInput[];
+  const pendingFields = ((fieldResult.data ?? []) as FieldInput[]).filter((field) => !processedFieldIds.has(field.id));
   const activeParticipantIds = new Set(((contributionsResult.data ?? []) as ContributionInput[]).map((row) => row.participant_id));
   const contributingParticipantIds = new Set(pendingContributions.filter((row) => row.phase === phase).map((row) => row.participant_id));
 
   return {
     pendingContributions,
     pendingFeedback,
+    pendingFields,
     versions,
     activeParticipantCount: activeParticipantIds.size,
     contributingParticipantCount: contributingParticipantIds.size,
@@ -258,7 +277,15 @@ export async function maybeProcessCollectiveImage(args: { roomId: string; phase:
           ]
         : inputs.pendingContributions;
 
-    if (!shouldGenerate || (seedContributions.length === 0 && inputs.pendingFeedback.length === 0)) {
+    const fieldContributions = inputs.pendingFields.map((field) => ({
+      id: field.id,
+      participant_id: "field_inject",
+      phase: args.phase,
+      text: field.creative_principle?.principle ?? field.explanation,
+    }));
+    const visualInputs = [...seedContributions, ...fieldContributions];
+
+    if (!shouldGenerate || (visualInputs.length === 0 && inputs.pendingFeedback.length === 0)) {
       await supabase
         .from("collective_image_settings")
         .update({ status: lock.current_version_id ? "ready" : "waiting", processing_started_at: null, updated_at: new Date().toISOString() })
@@ -269,7 +296,7 @@ export async function maybeProcessCollectiveImage(args: { roomId: string; phase:
     const now = new Date().toISOString();
     const { visualState, visualDelta } = reduceVisualState({
       current: lock.visual_state ?? initialVisualState,
-      contributions: seedContributions,
+      contributions: visualInputs,
       feedback: inputs.pendingFeedback,
       now,
     });
@@ -301,6 +328,7 @@ export async function maybeProcessCollectiveImage(args: { roomId: string; phase:
         visual_delta: visualDelta,
         source_contribution_ids: inputs.pendingContributions.map((item) => item.id),
         source_feedback_ids: inputs.pendingFeedback.map((item) => item.id),
+        source_field_submission_ids: inputs.pendingFields.map((item) => item.id),
         model: generated.model,
         generation_kind: generated.generationKind,
         latency_ms: generated.latencyMs,

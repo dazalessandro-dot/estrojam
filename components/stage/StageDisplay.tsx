@@ -55,6 +55,42 @@ function CollectiveImageStagePanel({ snapshot }: { snapshot: JamSnapshot }) {
   );
 }
 
+function FieldInjectGallery({ snapshot }: { snapshot: JamSnapshot }) {
+  const submissions = snapshot.facilitation.fieldSubmissions.filter(
+    (submission) => submission.interventionId === snapshot.facilitation.active?.id,
+  );
+
+  if (submissions.length === 0) {
+    return (
+      <div className="border border-dashed border-[var(--line)] p-8 text-center">
+        <p className="font-mono text-sm uppercase tracking-[0.2em] text-[var(--muted)]">Waiting for field references</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="grid max-h-[72vh] gap-4 overflow-hidden sm:grid-cols-2 lg:grid-cols-3">
+      {submissions.slice(0, 9).map((submission) => (
+        <article key={submission.id} className="grid gap-3 border border-[var(--line)] p-3 text-left">
+          {submission.imageUrl ? (
+            <Image
+              src={submission.imageUrl}
+              alt=""
+              width={480}
+              height={360}
+              unoptimized
+              className="aspect-[4/3] w-full object-cover"
+            />
+          ) : (
+            <div className="aspect-[4/3] bg-[color:rgba(244,240,232,0.08)]" />
+          )}
+          <p className="line-clamp-3 text-lg font-semibold leading-tight">&quot;{submission.explanation}&quot;</p>
+        </article>
+      ))}
+    </div>
+  );
+}
+
 export function StageDisplay({ roomCode }: { roomCode: string }) {
   const { snapshot, participantOnlineCount, realtimeState, isRefreshing, error } = useJamRoom({
     roomCode,
@@ -77,6 +113,35 @@ export function StageDisplay({ roomCode }: { roomCode: string }) {
     snapshot.collectiveImage.enabled &&
     snapshot.collectiveImage.visibleOnStage &&
     canShowCollectiveImageInPhase(snapshot.room.phase);
+
+  if (snapshot.facilitation.active?.type === "bias_breaker") {
+    return (
+      <main className="grid min-h-screen place-items-center bg-[var(--stage-bg)] px-12 text-center text-[var(--paper)]">
+        <section className="grid gap-10">
+          <p className="font-mono text-sm uppercase tracking-[0.28em] text-[var(--accent)]">Bias Breaker</p>
+          <h1 className="max-w-6xl text-7xl font-semibold leading-none">{snapshot.facilitation.active.selectedOption?.prompt}</h1>
+          <p className="font-mono text-xl uppercase tracking-[0.22em] text-[var(--muted)]">Respond from your phone</p>
+        </section>
+      </main>
+    );
+  }
+
+  if (snapshot.facilitation.active?.type === "field_inject") {
+    return (
+      <main className="min-h-screen bg-[var(--stage-bg)] px-12 py-10 text-[var(--paper)]">
+        <section className="mx-auto grid min-h-[calc(100vh-5rem)] max-w-7xl content-between gap-8">
+          <div className="grid gap-5 text-center">
+            <p className="font-mono text-sm uppercase tracking-[0.28em] text-[var(--accent)]">Field Inject</p>
+            <h1 className="mx-auto max-w-6xl text-6xl font-semibold leading-none">{snapshot.facilitation.active.selectedOption?.prompt}</h1>
+            <p className="font-mono text-lg uppercase tracking-[0.2em] text-[var(--muted)]">
+              {snapshot.facilitation.fieldSubmissions.filter((submission) => submission.interventionId === snapshot.facilitation.active?.id).length} references
+            </p>
+          </div>
+          <FieldInjectGallery snapshot={snapshot} />
+        </section>
+      </main>
+    );
+  }
 
   if (snapshot.room.phase === "lobby") {
     return (

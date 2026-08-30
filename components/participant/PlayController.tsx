@@ -7,8 +7,15 @@ import { useJamRoom } from "@/components/jam/useJamRoom";
 import { ErrorBlock } from "@/components/ui/ErrorBlock";
 import { LoadingBlock } from "@/components/ui/LoadingBlock";
 import { canShowCollectiveImageInPhase } from "@/lib/collective-image/state";
-import { broadcastJamChanged, sendCollectiveImageFeedback, submitRemix, submitSoloIdea } from "@/lib/jam/client-api";
-import type { CollectiveImageFeedbackAction, JamPhase, JamSnapshot } from "@/types/jam";
+import {
+  broadcastJamChanged,
+  sendCollectiveImageFeedback,
+  submitBiasBreakerIdea,
+  submitFieldInjectReference,
+  submitRemix,
+  submitSoloIdea,
+} from "@/lib/jam/client-api";
+import type { CollectiveImageFeedbackAction, FacilitationIntervention, JamPhase, JamSnapshot } from "@/types/jam";
 
 const feedbackActions: Array<{ action: CollectiveImageFeedbackAction; label: string }> = [
   { action: "ADD", label: "Add" },
@@ -215,6 +222,200 @@ function SoloIdeaScreen({
   );
 }
 
+function BiasBreakerScreen({
+  snapshot,
+  intervention,
+  setSnapshot,
+}: {
+  snapshot: JamSnapshot;
+  intervention: FacilitationIntervention;
+  setSnapshot: (snapshot: JamSnapshot) => void;
+}) {
+  const draftKey = `estro-jam:${snapshot.room.code}:${intervention.id}:bias-breaker-draft`;
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const [text, setText] = useState(() =>
+    typeof window === "undefined" ? "" : (window.localStorage.getItem(draftKey) ?? ""),
+  );
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [status, setStatus] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    window.localStorage.setItem(draftKey, text);
+  }, [draftKey, text]);
+
+  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const idea = text.trim();
+
+    if (!idea) {
+      setError("Write one response before sending it.");
+      return;
+    }
+
+    setIsSubmitting(true);
+    setError(null);
+    setStatus(null);
+
+    try {
+      const nextSnapshot = await submitBiasBreakerIdea(snapshot.room.code, intervention.id, idea);
+      setSnapshot(nextSnapshot);
+      setText("");
+      window.localStorage.removeItem(draftKey);
+      setStatus("Sent");
+      window.setTimeout(() => textareaRef.current?.focus(), 0);
+      void broadcastJamChanged(nextSnapshot.room.code).catch(() => undefined);
+    } catch (submitError) {
+      setError(submitError instanceof Error ? submitError.message : "Your idea has not been sent yet. It is still saved here.");
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
+  return (
+    <main className="grid min-h-screen content-between bg-[var(--paper)] px-6 py-8 text-[var(--night)]">
+      <p className="font-mono text-xs uppercase tracking-[0.24em] text-[var(--rust)]">Bias Breaker</p>
+      <form onSubmit={handleSubmit} className="grid gap-6">
+        <h1 className="text-4xl font-semibold leading-tight">{intervention.selectedOption?.prompt}</h1>
+        <label className="grid gap-3">
+          <span className="font-mono text-xs uppercase tracking-[0.22em] text-[var(--rust)]">Write one response</span>
+          <textarea
+            ref={textareaRef}
+            value={text}
+            onChange={(event) => {
+              setText(event.target.value);
+              setStatus(null);
+              setError(null);
+            }}
+            rows={6}
+            maxLength={1200}
+            autoFocus
+            placeholder="What changes if we take that seriously?"
+            className="min-h-56 resize-none border border-[color:rgba(7,10,16,0.18)] bg-transparent p-5 text-3xl font-semibold leading-tight outline-none placeholder:text-[color:rgba(7,10,16,0.28)] focus:border-[var(--accent)]"
+          />
+        </label>
+        <div className="grid gap-3">
+          {error ? <p className="font-mono text-sm text-[var(--danger)]">{error}</p> : null}
+          {status ? <p className="font-mono text-sm uppercase tracking-[0.2em] text-[var(--moss)]">{status}</p> : null}
+          <button
+            disabled={isSubmitting}
+            className="min-h-16 bg-[var(--night)] px-6 font-mono text-sm uppercase tracking-[0.2em] text-[var(--paper)] disabled:cursor-wait disabled:opacity-60"
+          >
+            {isSubmitting ? "Sending" : "Send"}
+          </button>
+        </div>
+      </form>
+      <p className="font-mono text-xs uppercase tracking-[0.18em] text-[var(--moss)]">The room keeps moving after this.</p>
+    </main>
+  );
+}
+
+function FieldInjectScreen({
+  snapshot,
+  intervention,
+  setSnapshot,
+}: {
+  snapshot: JamSnapshot;
+  intervention: FacilitationIntervention;
+  setSnapshot: (snapshot: JamSnapshot) => void;
+}) {
+  const [image, setImage] = useState<File | null>(null);
+  const [explanation, setExplanation] = useState("");
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [status, setStatus] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    if (!image) {
+      setError("Choose a photo for this field mission.");
+      return;
+    }
+
+    const note = explanation.trim();
+
+    if (!note) {
+      setError("Tell us why this reference matters.");
+      return;
+    }
+
+    setIsSubmitting(true);
+    setError(null);
+    setStatus(null);
+
+    try {
+      const nextSnapshot = await submitFieldInjectReference(snapshot.room.code, intervention.id, {
+        image,
+        explanation: note,
+      });
+      setSnapshot(nextSnapshot);
+      setImage(null);
+      setExplanation("");
+      setStatus("Sent");
+      void broadcastJamChanged(nextSnapshot.room.code).catch(() => undefined);
+    } catch (submitError) {
+      setError(submitError instanceof Error ? submitError.message : "Your field reference has not been sent yet.");
+    } finally {
+      setIsSubmitting(false);
+    }
+  }
+
+  return (
+    <main className="grid min-h-screen content-between bg-[var(--night)] px-6 py-8 text-[var(--paper)]">
+      <p className="font-mono text-xs uppercase tracking-[0.24em] text-[var(--accent)]">Field Inject</p>
+      <form onSubmit={handleSubmit} className="grid gap-5">
+        <section className="grid gap-3">
+          <p className="font-mono text-xs uppercase tracking-[0.2em] text-[var(--muted)]">Get out of the screen</p>
+          <h1 className="text-4xl font-semibold leading-tight">{intervention.selectedOption?.prompt}</h1>
+        </section>
+        <label className="grid gap-3">
+          <span className="font-mono text-xs uppercase tracking-[0.22em] text-[var(--muted)]">Take or upload photo</span>
+          <input
+            type="file"
+            accept="image/*"
+            capture="environment"
+            onChange={(event) => {
+              setImage(event.target.files?.[0] ?? null);
+              setError(null);
+              setStatus(null);
+            }}
+            className="min-h-14 border border-[var(--line)] p-3 font-mono text-sm"
+          />
+        </label>
+        <label className="grid gap-3">
+          <span className="font-mono text-xs uppercase tracking-[0.22em] text-[var(--muted)]">Why did you choose this?</span>
+          <textarea
+            value={explanation}
+            onChange={(event) => {
+              setExplanation(event.target.value);
+              setError(null);
+              setStatus(null);
+            }}
+            rows={5}
+            maxLength={800}
+            placeholder="People understand where to place their hand immediately."
+            className="min-h-40 resize-none border border-[var(--line)] bg-transparent p-5 text-2xl font-semibold leading-tight outline-none placeholder:text-[color:rgba(244,240,232,0.28)] focus:border-[var(--accent)]"
+          />
+        </label>
+        <div className="grid gap-3">
+          {error ? <p className="font-mono text-sm text-[var(--warning)]">{error}</p> : null}
+          {status ? <p className="font-mono text-sm uppercase tracking-[0.2em] text-[var(--success)]">{status}</p> : null}
+          <button
+            disabled={isSubmitting}
+            className="min-h-16 bg-[var(--paper)] px-6 font-mono text-sm uppercase tracking-[0.2em] text-[var(--night)] disabled:cursor-wait disabled:opacity-60"
+          >
+            {isSubmitting ? "Sending" : "Send reference"}
+          </button>
+        </div>
+      </form>
+      <p className="font-mono text-xs uppercase tracking-[0.18em] text-[var(--muted)]">
+        {snapshot.facilitation.fieldSubmissions.length} references in the room
+      </p>
+    </main>
+  );
+}
+
 function RemixScreen({
   snapshot,
   setSnapshot,
@@ -357,6 +558,26 @@ export function PlayController({ roomCode }: { roomCode: string }) {
 
   if (!snapshot) {
     return <ErrorBlock title="Controller unavailable" message={error ?? "Join the Jam before opening the controller."} />;
+  }
+
+  if (snapshot.facilitation.active?.type === "bias_breaker") {
+    return (
+      <BiasBreakerScreen
+        snapshot={snapshot}
+        intervention={snapshot.facilitation.active}
+        setSnapshot={setSnapshot}
+      />
+    );
+  }
+
+  if (snapshot.facilitation.active?.type === "field_inject") {
+    return (
+      <FieldInjectScreen
+        snapshot={snapshot}
+        intervention={snapshot.facilitation.active}
+        setSnapshot={setSnapshot}
+      />
+    );
   }
 
   if (snapshot.room.phase === "lobby") {

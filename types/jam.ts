@@ -72,6 +72,7 @@ export type CollectiveImageVersion = {
   visualDelta: VisualDelta;
   sourceContributionIds: string[];
   sourceFeedbackIds: string[];
+  sourceFieldSubmissionIds: string[];
   model: string;
   generationKind: "generation" | "edit" | "placeholder";
   createdAt: string;
@@ -89,6 +90,52 @@ export type CollectiveImageState = {
   lastError: string | null;
 };
 
+export type FacilitationInterventionType = "bias_breaker" | "field_inject";
+
+export type InterventionStatus = "draft" | "ready" | "active" | "completed" | "cancelled";
+
+export type FacilitationOption = {
+  id: string;
+  prompt: string;
+  type?: string;
+  rationaleForFacilitator?: string;
+};
+
+export type FacilitationIntervention = {
+  id: string;
+  type: FacilitationInterventionType;
+  status: InterventionStatus;
+  detectedBiasLabel: string | null;
+  detectedBiasExplanation: string | null;
+  evidenceSummary: string | null;
+  options: FacilitationOption[];
+  selectedOption: FacilitationOption | null;
+  durationSeconds: number;
+  createdAt: string;
+  launchedAt: string | null;
+  completedAt: string | null;
+  cancelledAt: string | null;
+};
+
+export type FieldInjectSubmission = {
+  id: string;
+  interventionId: string;
+  imageUrl: string;
+  explanation: string;
+  creativePrinciple: {
+    principle?: string;
+    keywords?: string[];
+  };
+  createdAt: string;
+};
+
+export type FacilitationState = {
+  active: FacilitationIntervention | null;
+  history: FacilitationIntervention[];
+  drafts: FacilitationIntervention[];
+  fieldSubmissions: FieldInjectSubmission[];
+};
+
 export type LobbyParticipant = {
   id: string;
   nickname: string;
@@ -102,6 +149,7 @@ export type JamSnapshot = {
   participants: LobbyParticipant[];
   participant: LobbyParticipant | null;
   collectiveImage: CollectiveImageState;
+  facilitation: FacilitationState;
   remixPrompt: {
     contributionId: string;
     text: string;

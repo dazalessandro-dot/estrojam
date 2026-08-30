@@ -14,6 +14,11 @@ import { LoadingBlock } from "@/components/ui/LoadingBlock";
 import {
   advanceJam,
   broadcastJamChanged,
+  cancelFacilitationIntervention,
+  completeFacilitationIntervention,
+  createFacilitationIntervention,
+  launchFacilitationIntervention,
+  selectFacilitationInterventionOption,
   setCollectiveImageSettings,
   startJam,
   updateCollectiveImageNow,
@@ -30,6 +35,7 @@ export function ControlSurface({ roomCode }: { roomCode: string }) {
   const [isStarting, setIsStarting] = useState(false);
   const [isAdvancing, setIsAdvancing] = useState(false);
   const [isChangingImage, setIsChangingImage] = useState(false);
+  const [isFacilitating, setIsFacilitating] = useState(false);
   const [startError, setStartError] = useState<string | null>(null);
 
   const onlineParticipantIds = useMemo(
@@ -117,6 +123,53 @@ export function ControlSurface({ roomCode }: { roomCode: string }) {
       setStartError(updateError instanceof Error ? updateError.message : "Collective Image could not update right now.");
     } finally {
       setIsChangingImage(false);
+    }
+  }
+
+  async function handleCreateIntervention(
+    type: "bias_breaker" | "field_inject",
+    mode: "new" | "regenerate" = "new",
+    interventionId?: string,
+  ) {
+    setIsFacilitating(true);
+    setStartError(null);
+
+    try {
+      const nextSnapshot = await createFacilitationIntervention(activeSnapshot.room.code, { type, mode, interventionId });
+      setSnapshot(nextSnapshot);
+      void broadcastJamChanged(nextSnapshot.room.code).catch(() => undefined);
+      await refresh();
+    } catch (interventionError) {
+      setStartError(interventionError instanceof Error ? interventionError.message : "Facilitation tools could not respond.");
+    } finally {
+      setIsFacilitating(false);
+    }
+  }
+
+  async function handleInterventionAction(
+    interventionId: string,
+    action: "select" | "launch" | "complete" | "cancel",
+    optionId?: string,
+  ) {
+    setIsFacilitating(true);
+    setStartError(null);
+
+    try {
+      const nextSnapshot =
+        action === "select" && optionId
+          ? await selectFacilitationInterventionOption(activeSnapshot.room.code, interventionId, optionId)
+          : action === "launch"
+            ? await launchFacilitationIntervention(activeSnapshot.room.code, interventionId)
+            : action === "complete"
+              ? await completeFacilitationIntervention(activeSnapshot.room.code, interventionId)
+              : await cancelFacilitationIntervention(activeSnapshot.room.code, interventionId);
+      setSnapshot(nextSnapshot);
+      void broadcastJamChanged(nextSnapshot.room.code).catch(() => undefined);
+      await refresh();
+    } catch (interventionError) {
+      setStartError(interventionError instanceof Error ? interventionError.message : "That intervention could not be changed.");
+    } finally {
+      setIsFacilitating(false);
     }
   }
 
@@ -252,6 +305,139 @@ export function ControlSurface({ roomCode }: { roomCode: string }) {
             <div>
               <p className="font-mono text-xs uppercase tracking-[0.22em] text-[var(--muted)]">Current phase</p>
               <p className="mt-2 text-3xl font-semibold">{phaseLabels[snapshot.room.phase]}</p>
+            </div>
+            <div className="grid gap-4 border-t border-[var(--line)] pt-5">
+              <div>
+                <p className="font-mono text-xs uppercase tracking-[0.22em] text-[var(--muted)]">Facilitation Tools</p>
+                {snapshot.facilitation.active ? (
+                  <div className="mt-3 grid gap-3 border border-[var(--accent)] p-3">
+                    <p className="font-mono text-[0.68rem] uppercase tracking-[0.16em] text-[var(--accent)]">
+                      {snapshot.facilitation.active.type === "bias_breaker" ? "Bias Breaker active" : "Field Inject active"}
+                    </p>
+                    <p className="text-lg font-semibold leading-snug">{snapshot.facilitation.active.selectedOption?.prompt}</p>
+                    <button
+                      onClick={() => handleInterventionAction(snapshot.facilitation.active!.id, "complete")}
+                      disabled={isFacilitating}
+                      className="min-h-10 border border-[var(--line)] px-3 font-mono text-[0.68rem] uppercase tracking-[0.14em] disabled:cursor-wait disabled:text-[var(--muted)]"
+                    >
+                      End intervention
+                    </button>
+                  </div>
+                ) : (
+                  <p className="mt-2 text-sm text-[var(--muted)]">Optional prompts for when the room needs a nudge.</p>
+                )}
+              </div>
+
+              <div className="grid gap-3">
+                {(["bias_breaker", "field_inject"] as const).map((toolType) => {
+                  const draft = snapshot.facilitation.drafts.find((item) => item.type === toolType);
+                  const title = toolType === "bias_breaker" ? "Bias Breaker" : "Field Inject";
+                  const action = toolType === "bias_breaker" ? "Find a bias" : "Create mission";
+
+                  return (
+                    <div key={toolType} className="grid gap-3 border border-[var(--line)] p-3">
+                      <div>
+                        <p className="font-mono text-[0.68rem] uppercase tracking-[0.16em] text-[var(--accent)]">{title}</p>
+                        <p className="mt-1 text-sm text-[var(--muted)]">
+                          {toolType === "bias_breaker"
+                            ? "Challenge a hidden assumption."
+                            : "Bring the outside world into the jam."}
+                        </p>
+                      </div>
+
+                      {draft ? (
+                        <div className="grid gap-3">
+                          {draft.detectedBiasExplanation ? (
+                            <div className="grid gap-1">
+                              <p className="font-mono text-[0.68rem] uppercase tracking-[0.14em] text-[var(--muted)]">
+                                We seem to be assuming
+                              </p>
+                              <p className="text-sm font-semibold">&quot;{draft.detectedBiasExplanation}&quot;</p>
+                            </div>
+                          ) : null}
+
+                          <div className="grid gap-2">
+                            {draft.options.map((option) => (
+                              <button
+                                key={option.id}
+                                onClick={() => handleInterventionAction(draft.id, "select", option.id)}
+                                disabled={isFacilitating}
+                                className={cx(
+                                  "min-h-12 border px-3 text-left text-sm leading-snug disabled:cursor-wait disabled:opacity-60",
+                                  draft.selectedOption?.id === option.id
+                                    ? "border-[var(--accent)] text-[var(--accent)]"
+                                    : "border-[var(--line)] text-[var(--paper)]",
+                                )}
+                              >
+                                {option.prompt}
+                                {option.rationaleForFacilitator ? (
+                                  <span className="mt-1 block text-xs text-[var(--muted)]">{option.rationaleForFacilitator}</span>
+                                ) : null}
+                              </button>
+                            ))}
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-2">
+                            <button
+                              onClick={() => handleCreateIntervention(toolType, "regenerate", draft.id)}
+                              disabled={isFacilitating}
+                              className="min-h-10 border border-[var(--line)] px-3 font-mono text-[0.68rem] uppercase tracking-[0.12em] disabled:cursor-wait disabled:text-[var(--muted)]"
+                            >
+                              Regenerate 4
+                            </button>
+                            <button
+                              onClick={() => handleCreateIntervention(toolType)}
+                              disabled={isFacilitating}
+                              className="min-h-10 border border-[var(--line)] px-3 font-mono text-[0.68rem] uppercase tracking-[0.12em] disabled:cursor-wait disabled:text-[var(--muted)]"
+                            >
+                              {toolType === "bias_breaker" ? "Find another" : "Different missions"}
+                            </button>
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-2">
+                            <button
+                              onClick={() => handleInterventionAction(draft.id, "launch")}
+                              disabled={isFacilitating || !draft.selectedOption || Boolean(snapshot.facilitation.active)}
+                              className="min-h-10 bg-[var(--accent)] px-3 font-mono text-[0.68rem] uppercase tracking-[0.12em] text-[var(--night)] disabled:cursor-not-allowed disabled:bg-[var(--line)] disabled:text-[var(--muted)]"
+                            >
+                              Launch
+                            </button>
+                            <button
+                              onClick={() => handleInterventionAction(draft.id, "cancel")}
+                              disabled={isFacilitating}
+                              className="min-h-10 border border-[var(--line)] px-3 font-mono text-[0.68rem] uppercase tracking-[0.12em] disabled:cursor-wait disabled:text-[var(--muted)]"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <button
+                          onClick={() => handleCreateIntervention(toolType)}
+                          disabled={isFacilitating}
+                          className="min-h-11 border border-[var(--line)] px-3 font-mono text-[0.68rem] uppercase tracking-[0.14em] text-[var(--paper)] disabled:cursor-wait disabled:text-[var(--muted)]"
+                        >
+                          {isFacilitating ? "Working" : action}
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              {snapshot.facilitation.history.length ? (
+                <div className="grid gap-2">
+                  <p className="font-mono text-[0.68rem] uppercase tracking-[0.18em] text-[var(--muted)]">Intervention history</p>
+                  {snapshot.facilitation.history.slice(0, 4).map((intervention) => (
+                    <div key={intervention.id} className="border border-[var(--line)] p-2">
+                      <p className="font-mono text-[0.62rem] uppercase tracking-[0.14em] text-[var(--muted)]">
+                        {intervention.type === "bias_breaker" ? "Bias Breaker" : "Field Inject"} · {intervention.status}
+                      </p>
+                      <p className="mt-1 text-sm leading-snug">{intervention.selectedOption?.prompt ?? intervention.options[0]?.prompt}</p>
+                    </div>
+                  ))}
+                </div>
+              ) : null}
             </div>
             <div className="grid gap-4 border-t border-[var(--line)] pt-5">
               <div className="flex items-start justify-between gap-4">

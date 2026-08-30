@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 import { DURATION_MODES } from "@/types/jam";
-import type { CollectiveImageFeedbackAction } from "@/types/jam";
+import type { CollectiveImageFeedbackAction, FacilitationInterventionType } from "@/types/jam";
 
 export const createJamInputSchema = z.object({
   challenge: z
@@ -43,6 +43,41 @@ export const remixContributionInputSchema = z.object({
   moveId: z.string().min(1).max(80),
 });
 
+export const interventionContributionInputSchema = z.object({
+  text: z
+    .string()
+    .trim()
+    .min(1, "Write one idea before sending it.")
+    .max(1200, "Keep this idea shorter so it can move through the room."),
+});
+
+export const facilitationTypeSchema = z.enum([
+  "bias_breaker",
+  "field_inject",
+] satisfies [FacilitationInterventionType, ...FacilitationInterventionType[]]);
+
+export const createInterventionInputSchema = z.object({
+  type: facilitationTypeSchema,
+  mode: z.enum(["new", "regenerate"]).default("new"),
+  interventionId: z.string().uuid().optional(),
+});
+
+export const interventionActionInputSchema = z.discriminatedUnion("action", [
+  z.object({
+    action: z.literal("select"),
+    optionId: z.string().min(1).max(80),
+  }),
+  z.object({
+    action: z.literal("launch"),
+  }),
+  z.object({
+    action: z.literal("complete"),
+  }),
+  z.object({
+    action: z.literal("cancel"),
+  }),
+]);
+
 export const collectiveImageSettingsInputSchema = z.object({
   enabled: z.boolean().optional(),
   paused: z.boolean().optional(),
@@ -74,5 +109,8 @@ export type CreateJamInput = z.infer<typeof createJamInputSchema>;
 export type JoinJamInput = z.infer<typeof joinJamInputSchema>;
 export type SoloContributionInput = z.infer<typeof soloContributionInputSchema>;
 export type RemixContributionInput = z.infer<typeof remixContributionInputSchema>;
+export type InterventionContributionInput = z.infer<typeof interventionContributionInputSchema>;
+export type CreateInterventionInput = z.infer<typeof createInterventionInputSchema>;
+export type InterventionActionInput = z.infer<typeof interventionActionInputSchema>;
 export type CollectiveImageSettingsInput = z.infer<typeof collectiveImageSettingsInputSchema>;
 export type CollectiveImageFeedbackInput = z.infer<typeof collectiveImageFeedbackInputSchema>;

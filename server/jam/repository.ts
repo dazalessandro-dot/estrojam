@@ -10,6 +10,16 @@ import {
   maybeProcessCollectiveImage,
   updateCollectiveImageSettings,
 } from "@/server/collective-image/service";
+import {
+  assertActiveIntervention,
+  cancelFacilitationIntervention,
+  completeFacilitationIntervention,
+  createOrRegenerateIntervention,
+  getFacilitationState,
+  launchFacilitationIntervention,
+  selectFacilitationOption,
+  uploadFieldInjectSubmission,
+} from "@/server/facilitation/service";
 import { JamApiError } from "@/server/jam/errors";
 import { createSupabaseMutationClient } from "@/server/jam/supabase";
 import type {
@@ -25,6 +35,9 @@ import type {
   CollectiveImageFeedbackInput,
   CollectiveImageSettingsInput,
   CreateJamInput,
+  CreateInterventionInput,
+  InterventionActionInput,
+  InterventionContributionInput,
   JoinJamInput,
   RemixContributionInput,
   SoloContributionInput,
@@ -63,6 +76,8 @@ type ContributionRow = {
   text: string;
   move_id: string | null;
   parent_ids: string[];
+  source_type?: string;
+  source_intervention_id?: string | null;
 };
 
 const remixPhases: JamPhase[] = ["remix_1", "remix_2", "remix_3"];
@@ -202,6 +217,7 @@ function buildSnapshot(
   userId: string | null,
   contributions: ContributionRow[],
   collectiveImage: Awaited<ReturnType<typeof getCollectiveImageState>>,
+  facilitation: Awaited<ReturnType<typeof getFacilitationState>>,
 ): JamSnapshot {
   const currentParticipant = userId
     ? participants.find((participant) => participant.user_id === userId) ?? null
@@ -216,6 +232,7 @@ function buildSnapshot(
     participants: mappedParticipants,
     participant: currentParticipant ? mapParticipant(currentParticipant) : null,
     collectiveImage,
+    facilitation,
     remixPrompt: buildRemixPrompt(roomRow, currentParticipant, contributions),
     counts: {
       participants: participantCount,
@@ -259,9 +276,10 @@ export async function getRoomSnapshot(roomCode: string, view: JamView, userId: s
   }
 
   const participants = await getParticipants(room.id);
-  const [contributionStats, collectiveImage, contributions] = await Promise.all([
+  const [contributionStats, collectiveImage, facilitation, contributions] = await Promise.all([
     getContributionStats(room.id, room.phase),
     getCollectiveImageState(room.id),
+    getFacilitationState(room.id, view),
     view === "play" || view === "control" || view === "stage" ? getRoomContributions(room.id) : Promise.resolve([]),
   ]);
   const currentParticipant = userId
@@ -270,7 +288,7 @@ export async function getRoomSnapshot(roomCode: string, view: JamView, userId: s
 
   assertSnapshotAccess(view, room, currentParticipant, userId);
 
-  return buildSnapshot(room, participants, contributionStats, userId, contributions, collectiveImage);
+  return buildSnapshot(room, participants, contributionStats, userId, contributions, collectiveImage, facilitation);
 }
 
 export async function createRoomForHost(userId: string, input: CreateJamInput) {
@@ -609,6 +627,156 @@ export async function addCollectiveImageFeedback(roomCode: string, userId: strin
   }
 
   void maybeProcessCollectiveImage({ roomId: room.id, phase: room.phase, seedPrompt: room.challenge }).catch(console.error);
+
+  return getRoomSnapshot(room.code, "play", userId);
+}
+
+export async function createFacilitationInterventionForRoom(
+  roomCode: string,
+  userId: string,
+  input: CreateInterventionInput,
+) {
+  const room = await findRoomByCode(roomCode);
+
+  if (!room) {
+    throw new JamApiError("No Jam uses that room code yet.", 404, "room_not_found");
+  }
+
+  if (room.host_user_id !== userId) {
+    throw new JamApiError("Only the organizer can use facilitation tools.", 403, "host_only");
+  }
+
+  const contributions = await getRoomContributions(room.id);
+  await createOrRegenerateIntervention({
+    roomId: room.id,
+    userId,
+    type: input.type,
+    mode: input.mode,
+    interventionId: input.interventionId,
+    challenge: room.challenge,
+    contributions,
+  });
+
+  return getRoomSnapshot(room.code, "control", userId);
+}
+
+export async function actOnFacilitationIntervention(
+  roomCode: string,
+  userId: string,
+  interventionId: string,
+  input: InterventionActionInput,
+) {
+  const room = await findRoomByCode(roomCode);
+
+  if (!room) {
+    throw new JamApiError("No Jam uses that room code yet.", 404, "room_not_found");
+  }
+
+  if (room.host_user_id !== userId) {
+    throw new JamApiError("Only the organizer can control facilitation tools.", 403, "host_only");
+  }
+
+  if (input.action === "select") {
+    await selectFacilitationOption({ roomId: room.id, interventionId, optionId: input.optionId });
+  }
+
+  if (input.action === "launch") {
+    await launchFacilitationIntervention({ roomId: room.id, interventionId });
+  }
+
+  if (input.action === "complete") {
+    await completeFacilitationIntervention({ roomId: room.id, interventionId });
+  }
+
+  if (input.action === "cancel") {
+    await cancelFacilitationIntervention({ roomId: room.id, interventionId });
+  }
+
+  return getRoomSnapshot(room.code, "control", userId);
+}
+
+export async function submitBiasBreakerContribution(
+  roomCode: string,
+  userId: string,
+  interventionId: string,
+  input: InterventionContributionInput,
+) {
+  const supabase = createSupabaseMutationClient();
+  const room = await findRoomByCode(roomCode);
+
+  if (!room) {
+    throw new JamApiError("No Jam uses that room code yet.", 404, "room_not_found");
+  }
+
+  const participants = await getParticipants(room.id);
+  const participant = participants.find((row) => row.user_id === userId && row.role === "participant");
+
+  if (!participant) {
+    throw new JamApiError("Join this Jam as a participant before sending ideas.", 403, "participant_only");
+  }
+
+  await assertActiveIntervention({ roomId: room.id, interventionId, type: "bias_breaker" });
+
+  const { error } = await supabase.from("contributions").insert({
+    room_id: room.id,
+    participant_id: participant.id,
+    phase: room.phase,
+    text: input.text,
+    parent_ids: [],
+    source_type: "bias_breaker",
+    source_intervention_id: interventionId,
+  });
+
+  if (error) {
+    throw new JamApiError("Your idea has not been sent yet. Try again in a moment.", 500, "intervention_contribution_failed");
+  }
+
+  void maybeProcessCollectiveImage({ roomId: room.id, phase: room.phase, seedPrompt: room.challenge }).catch(console.error);
+
+  return getRoomSnapshot(room.code, "play", userId);
+}
+
+export async function submitFieldInjectForRoom(
+  roomCode: string,
+  userId: string,
+  interventionId: string,
+  formData: FormData,
+) {
+  const room = await findRoomByCode(roomCode);
+
+  if (!room) {
+    throw new JamApiError("No Jam uses that room code yet.", 404, "room_not_found");
+  }
+
+  const participants = await getParticipants(room.id);
+  const participant = participants.find((row) => row.user_id === userId && row.role === "participant");
+
+  if (!participant) {
+    throw new JamApiError("Join this Jam as a participant before sending a field reference.", 403, "participant_only");
+  }
+
+  const image = formData.get("image");
+  const explanation = String(formData.get("explanation") ?? "").trim();
+
+  if (!(image instanceof File)) {
+    throw new JamApiError("Choose a photo for this field mission.", 400, "field_image_required");
+  }
+
+  if (!explanation) {
+    throw new JamApiError("Tell us why this reference matters.", 400, "field_explanation_required");
+  }
+
+  if (explanation.length > 800) {
+    throw new JamApiError("Keep the explanation shorter.", 400, "field_explanation_too_long");
+  }
+
+  await uploadFieldInjectSubmission({
+    roomId: room.id,
+    interventionId,
+    participantId: participant.id,
+    image,
+    explanation,
+  });
 
   return getRoomSnapshot(room.code, "play", userId);
 }
