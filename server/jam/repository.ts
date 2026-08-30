@@ -570,14 +570,24 @@ export async function setCollectiveImageForRoom(roomCode: string, userId: string
     throw new JamApiError("Only the organizer can change Collective Image.", 403, "host_only");
   }
 
+  const previousState = await getCollectiveImageState(room.id);
+
   await updateCollectiveImageSettings(room.id, {
     enabled: input.enabled,
     paused: input.paused,
     visibleOnStage: input.visibleOnStage,
   });
 
-  if (input.enabled || input.paused === false) {
-    void maybeProcessCollectiveImage({ roomId: room.id, phase: room.phase, seedPrompt: room.challenge }).catch(console.error);
+  const isTurningOn = input.enabled === true && !previousState.enabled;
+  const isResuming = input.paused === false && previousState.paused;
+
+  if (isTurningOn || isResuming) {
+    await maybeProcessCollectiveImage({
+      roomId: room.id,
+      phase: room.phase,
+      force: isTurningOn && !previousState.currentVersion,
+      seedPrompt: room.challenge,
+    });
   }
 
   return getRoomSnapshot(room.code, "control", userId);
