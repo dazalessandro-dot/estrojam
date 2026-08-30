@@ -414,11 +414,14 @@ export async function maybeProcessCollectiveImage(args: {
       hasCurrentVersion: hasCurrentImage,
       force: args.force,
     });
+    const canSeedFirstImageFromChallenge = !hasCurrentImage && Boolean(args.seedPrompt?.trim());
     const shouldGenerate =
-      firstImageReady || (hasCurrentImage && (pendingContributionIds.length > 0 || pendingFeedbackIds.length > 0 || pendingFieldIds.length > 0));
+      firstImageReady ||
+      canSeedFirstImageFromChallenge ||
+      (hasCurrentImage && (pendingContributionIds.length > 0 || pendingFeedbackIds.length > 0 || pendingFieldIds.length > 0));
 
     const seedContributions =
-      pendingContributions.length === 0 && args.force && args.seedPrompt
+      pendingContributions.length === 0 && args.seedPrompt && (!hasCurrentImage || args.force)
         ? [
             {
               id: "prompt",
