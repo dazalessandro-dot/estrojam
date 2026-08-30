@@ -40,7 +40,7 @@ function ShapeImageFeedback({
   const [error, setError] = useState<string | null>(null);
   const canShape =
     snapshot.collectiveImage.enabled &&
-    Boolean(snapshot.collectiveImage.currentVersion) &&
+    Boolean(snapshot.collectiveImage.liveImageUrl ?? snapshot.collectiveImage.currentVersion) &&
     canShowCollectiveImageInPhase(snapshot.room.phase);
 
   if (!canShape) {
@@ -606,7 +606,7 @@ export function PlayController({ roomCode }: { roomCode: string }) {
 
   if (
     snapshot.collectiveImage.enabled &&
-    snapshot.collectiveImage.currentVersion &&
+    (snapshot.collectiveImage.liveImageUrl ?? snapshot.collectiveImage.currentVersion) &&
     canShowCollectiveImageInPhase(snapshot.room.phase)
   ) {
     return (

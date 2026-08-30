@@ -4,6 +4,7 @@ import {
   canShowCollectiveImageInPhase,
   initialVisualState,
   reduceVisualState,
+  shouldCreateCollectiveImageCheckpoint,
   shouldGenerateFirstImage,
 } from "@/lib/collective-image/state";
 
@@ -30,7 +31,7 @@ describe("Collective Image state", () => {
         hasCurrentVersion: false,
         force: true,
       }),
-    ).toBe(true);
+    ).toBe(false);
   });
 
   it("does nothing when disabled or paused", () => {
@@ -141,5 +142,13 @@ describe("Collective Image state", () => {
     expect(visualDelta.reduce).toContain("technology");
     expect(visualDelta.reduce).toContain("screens");
     expect(visualState.thingsToAvoid).toContain("technology");
+  });
+
+  it("stores sparse checkpoints instead of every live frame", () => {
+    expect(shouldCreateCollectiveImageCheckpoint(1, 5)).toBe(true);
+    expect(shouldCreateCollectiveImageCheckpoint(2, 5)).toBe(false);
+    expect(shouldCreateCollectiveImageCheckpoint(5, 5)).toBe(true);
+    expect(shouldCreateCollectiveImageCheckpoint(6, 5)).toBe(false);
+    expect(shouldCreateCollectiveImageCheckpoint(6, 5, true)).toBe(true);
   });
 });

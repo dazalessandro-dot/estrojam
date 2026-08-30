@@ -67,14 +67,17 @@ export type VisualDelta = {
 export type CollectiveImageVersion = {
   id: string;
   versionNumber: number;
+  frameNumber: number | null;
   imageUrl: string;
+  storagePath: string | null;
   visualStateSnapshot: VisualState;
   visualDelta: VisualDelta;
   sourceContributionIds: string[];
   sourceFeedbackIds: string[];
   sourceFieldSubmissionIds: string[];
   model: string;
-  generationKind: "generation" | "edit" | "placeholder";
+  provider: string;
+  generationKind: "initial" | "evolve" | "placeholder" | "generation" | "edit";
   createdAt: string;
 };
 
@@ -85,6 +88,9 @@ export type CollectiveImageState = {
   status: CollectiveImageStatus;
   currentVersionId: string | null;
   currentVersion: CollectiveImageVersion | null;
+  liveImageUrl: string | null;
+  liveFrameNumber: number;
+  liveImageUpdatedAt: string | null;
   versions: CollectiveImageVersion[];
   visualState: VisualState;
   lastError: string | null;

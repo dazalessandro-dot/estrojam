@@ -53,12 +53,20 @@ SUPABASE_SECRET_KEY=your-secret-or-service-role-key
 OPENAI_API_KEY=your-openai-api-key
 OPENAI_TEXT_MODEL=gpt-4o-mini
 OPENAI_IMAGE_MODEL=gpt-image-1
-COLLECTIVE_IMAGE_MIN_UPDATE_INTERVAL_MS=10000
+FAL_KEY=your-fal-key
+COLLECTIVE_IMAGE_PROVIDER=fal-fast-lcm
+COLLECTIVE_IMAGE_MODEL=fal-ai/fast-lcm-diffusion/image-to-image
+COLLECTIVE_IMAGE_WIDTH=512
+COLLECTIVE_IMAGE_HEIGHT=512
+COLLECTIVE_IMAGE_DEFAULT_STRENGTH=0.35
+COLLECTIVE_IMAGE_LIVE_STEPS=3
+COLLECTIVE_IMAGE_MIN_UPDATE_INTERVAL_MS=500
+COLLECTIVE_IMAGE_CHECKPOINT_EVERY_FRAMES=5
 ```
 
 The app also accepts `NEXT_PUBLIC_SUPABASE_ANON_KEY` and `SUPABASE_SERVICE_ROLE_KEY`.
 
-`OPENAI_API_KEY`, `OPENAI_TEXT_MODEL`, `OPENAI_IMAGE_MODEL`, and `COLLECTIVE_IMAGE_MIN_UPDATE_INTERVAL_MS` are server-side only. Never add a `NEXT_PUBLIC_OPENAI_API_KEY`.
+`OPENAI_API_KEY`, `OPENAI_TEXT_MODEL`, `OPENAI_IMAGE_MODEL`, `FAL_KEY`, and all `COLLECTIVE_IMAGE_*` variables are server-side only. Never add `NEXT_PUBLIC_OPENAI_API_KEY` or `NEXT_PUBLIC_FAL_KEY`.
 
 ## Netlify
 
@@ -70,13 +78,16 @@ In Netlify, add these environment variables under Site configuration -> Environm
 - `OPENAI_API_KEY`
 - `OPENAI_TEXT_MODEL`
 - `OPENAI_IMAGE_MODEL`
+- `FAL_KEY`
+- `COLLECTIVE_IMAGE_PROVIDER`
+- `COLLECTIVE_IMAGE_MODEL`
 - `COLLECTIVE_IMAGE_MIN_UPDATE_INTERVAL_MS`
 
 Keep the secret/service-role key server-only. Do not prefix it with `NEXT_PUBLIC_`.
 
 Redeploy after saving environment variables because `NEXT_PUBLIC_*` values are baked into the browser bundle.
 
-Collective Image, Bias Breaker, and Field Inject are optional. Without `OPENAI_API_KEY`, local development uses deterministic fallbacks so the facilitation flows can still be tested, but production needs `OPENAI_API_KEY` for real AI suggestions and image generation/editing.
+Collective Image, Bias Breaker, and Field Inject are optional. Without `FAL_KEY`, Collective Image uses a deterministic local placeholder so workshops still run. Production needs `FAL_KEY` for live evolving images and `OPENAI_API_KEY` for real text facilitation.
 
 ## Routes
 

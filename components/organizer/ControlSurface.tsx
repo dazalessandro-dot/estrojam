@@ -450,7 +450,7 @@ export function ControlSurface({ roomCode }: { roomCode: string }) {
                         : snapshot.collectiveImage.status === "error"
                           ? "Visual temporarily unavailable"
                           : snapshot.collectiveImage.currentVersion
-                            ? `Ready · V${snapshot.collectiveImage.currentVersion.versionNumber}`
+                            ? `Ready · frame ${snapshot.collectiveImage.liveFrameNumber || snapshot.collectiveImage.currentVersion.versionNumber}`
                             : "Waiting for enough remix input"
                       : "Off by default"}
                   </p>
@@ -496,14 +496,14 @@ export function ControlSurface({ roomCode }: { roomCode: string }) {
                 {isChangingImage ? "Working" : "Update now"}
               </button>
 
-              {snapshot.collectiveImage.currentVersion ? (
+              {(snapshot.collectiveImage.liveImageUrl ?? snapshot.collectiveImage.currentVersion?.imageUrl) ? (
                 <a
-                  href={snapshot.collectiveImage.currentVersion.imageUrl}
+                  href={snapshot.collectiveImage.liveImageUrl ?? snapshot.collectiveImage.currentVersion!.imageUrl}
                   target="_blank"
                   className="grid gap-2 border border-[var(--line)] p-2"
                 >
                   <Image
-                    src={snapshot.collectiveImage.currentVersion.imageUrl}
+                    src={snapshot.collectiveImage.liveImageUrl ?? snapshot.collectiveImage.currentVersion!.imageUrl}
                     alt="Collective Image preview"
                     width={512}
                     height={512}
@@ -511,7 +511,7 @@ export function ControlSurface({ roomCode }: { roomCode: string }) {
                     className="aspect-square w-full object-cover"
                   />
                   <span className="font-mono text-[0.68rem] uppercase tracking-[0.14em] text-[var(--muted)]">
-                    Open V{snapshot.collectiveImage.currentVersion.versionNumber}
+                    Open frame {snapshot.collectiveImage.liveFrameNumber || snapshot.collectiveImage.currentVersion?.versionNumber}
                   </span>
                 </a>
               ) : null}

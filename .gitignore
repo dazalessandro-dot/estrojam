@@ -5,10 +5,13 @@ dist
 coverage
 *.log
 *.tsbuildinfo
+.DS_Store
 .netlify
 supabase/.temp/
 .env
 .env.local
+.estro-env.local
+estro-env.local
 .env.development.local
 .env.test.local
 .env.production.local

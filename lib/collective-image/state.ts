@@ -56,6 +56,20 @@ export function canShowCollectiveImageInPhase(phase: JamPhase) {
   return collectiveImageAllowedPhases.includes(phase);
 }
 
+export function shouldCreateCollectiveImageCheckpoint(frameNumber: number, everyFrames = 5, force = false) {
+  if (force) {
+    return true;
+  }
+
+  if (!Number.isFinite(frameNumber) || frameNumber < 1) {
+    return false;
+  }
+
+  const interval = Number.isFinite(everyFrames) && everyFrames > 0 ? everyFrames : 5;
+
+  return frameNumber === 1 || frameNumber % interval === 0;
+}
+
 export function shouldGenerateFirstImage(args: {
   enabled: boolean;
   paused: boolean;
@@ -69,12 +83,12 @@ export function shouldGenerateFirstImage(args: {
     return false;
   }
 
-  if (args.force) {
-    return true;
-  }
-
   if (!canShowCollectiveImageInPhase(args.phase)) {
     return false;
+  }
+
+  if (args.force) {
+    return true;
   }
 
   if (args.hasCurrentVersion) {

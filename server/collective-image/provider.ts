@@ -1,0 +1,235 @@
+import "server-only";
+
+import { fal } from "@fal-ai/client";
+
+import type { VisualDelta, VisualState } from "@/types/jam";
+
+export type CollectiveImageGenerationKind = "initial" | "evolve" | "placeholder";
+
+export type CollectiveImageProviderType = "fal-fast-lcm" | "openai" | "streamdiffusion";
+
+export type CollectiveImageResult = {
+  imageUrl: string;
+  provider: CollectiveImageProviderType | "local-placeholder";
+  model: string;
+  generationKind: CollectiveImageGenerationKind;
+  latencyMs: number;
+};
+
+export type InitialImageInput = {
+  visualState: VisualState;
+  visualDelta: VisualDelta;
+};
+
+export type EvolveImageInput = InitialImageInput & {
+  previousImageUrl: string;
+};
+
+export interface CollectiveImageProvider {
+  createInitialImage(input: InitialImageInput): Promise<CollectiveImageResult>;
+  evolveImage(input: EvolveImageInput): Promise<CollectiveImageResult>;
+}
+
+const DEFAULT_WIDTH = 512;
+const DEFAULT_HEIGHT = 512;
+const DEFAULT_STRENGTH = 0.35;
+const DEFAULT_STEPS = 3;
+const DEFAULT_GUIDANCE_SCALE = 1.5;
+
+export function collectiveImageProviderType(): CollectiveImageProviderType {
+  const value = process.env.COLLECTIVE_IMAGE_PROVIDER;
+
+  return value === "openai" || value === "streamdiffusion" ? value : "fal-fast-lcm";
+}
+
+function imageModel() {
+  return process.env.COLLECTIVE_IMAGE_MODEL ?? "fal-ai/fast-lcm-diffusion/image-to-image";
+}
+
+export function collectiveImageWidth() {
+  const value = Number(process.env.COLLECTIVE_IMAGE_WIDTH ?? DEFAULT_WIDTH);
+
+  return Number.isFinite(value) && value > 0 ? value : DEFAULT_WIDTH;
+}
+
+export function collectiveImageHeight() {
+  const value = Number(process.env.COLLECTIVE_IMAGE_HEIGHT ?? DEFAULT_HEIGHT);
+
+  return Number.isFinite(value) && value > 0 ? value : DEFAULT_HEIGHT;
+}
+
+function liveSteps() {
+  const value = Number(process.env.COLLECTIVE_IMAGE_LIVE_STEPS ?? DEFAULT_STEPS);
+
+  return Number.isFinite(value) && value > 0 ? value : DEFAULT_STEPS;
+}
+
+function imageStrength() {
+  const value = Number(process.env.COLLECTIVE_IMAGE_DEFAULT_STRENGTH ?? DEFAULT_STRENGTH);
+
+  return Number.isFinite(value) && value >= 0 && value <= 1 ? value : DEFAULT_STRENGTH;
+}
+
+function getFalKey() {
+  return process.env.FAL_KEY?.trim() || null;
+}
+
+export function buildCollectiveImagePrompt(args: { visualState: VisualState; visualDelta: VisualDelta; hasPreviousImage: boolean }) {
+  const changeLines = [
+    ...args.visualDelta.add.map((item) => `add or reveal ${item}`),
+    ...args.visualDelta.reduce.map((item) => `reduce ${item}`),
+    ...args.visualDelta.emphasize.map((item) => `emphasize ${item}`),
+    ...args.visualDelta.avoid.map((item) => `avoid ${item}`),
+  ].slice(0, 12);
+
+  return [
+    "Loose conceptual design sketch, rough collage, incomplete and ambiguous, layered partial shapes, simplified human figures, exploratory spatial ideation.",
+    "Avoid photorealism, cinematic lighting, advertising polish, hyper-detail, logos, readable text, final-looking solutions.",
+    args.hasPreviousImage
+      ? "Preserve the existing composition, spatial relationships, visual language, and main silhouettes. Apply only a small evolution."
+      : "Start from the rough seed sketch and open it into a shared thinking image, not a final proposal.",
+    `Core idea: ${args.visualState.coreIdea ?? args.visualDelta.note}`,
+    `Emerging themes: ${args.visualState.emergingThemes.slice(-8).join(", ") || "open-ended collective creativity"}`,
+    `Change now: ${changeLines.join("; ") || args.visualDelta.note}`,
+  ].join("\n");
+}
+
+export function placeholderCollectiveImageSvg(args: { visualState: VisualState; visualDelta: VisualDelta; width?: number; height?: number }) {
+  const width = args.width ?? collectiveImageWidth();
+  const height = args.height ?? collectiveImageHeight();
+  const motifs = [...args.visualState.emergingThemes, ...args.visualDelta.add].slice(0, 10);
+  const marks = motifs.map((_, index) => {
+    const x = 48 + ((index * 83) % Math.max(80, width - 96));
+    const y = 58 + ((index * 67) % Math.max(80, height - 116));
+    return `<circle cx="${x}" cy="${y}" r="${16 + (index % 3) * 9}" fill="none" stroke="#1d2a22" stroke-width="2" opacity="${0.22 + index * 0.045}"/><path d="M${x - 24} ${y + 24} C ${x - 8} ${y + 2}, ${x + 28} ${y + 34}, ${x + 48} ${y - 4}" fill="none" stroke="#b65b38" stroke-width="3" opacity="0.55"/>`;
+  });
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}"><rect width="${width}" height="${height}" fill="#f4f0e8"/><path d="M${width * 0.1} ${height * 0.72} C ${width * 0.26} ${height * 0.52}, ${width * 0.42} ${height * 0.82}, ${width * 0.62} ${height * 0.64} S ${width * 0.82} ${height * 0.52}, ${width * 0.9} ${height * 0.36}" fill="none" stroke="#071016" stroke-width="4"/><path d="M${width * 0.14} ${height * 0.34} C ${width * 0.27} ${height * 0.2}, ${width * 0.48} ${height * 0.23}, ${width * 0.6} ${height * 0.35} S ${width * 0.8} ${height * 0.5}, ${width * 0.86} ${height * 0.25}" fill="none" stroke="#6f7f58" stroke-width="5" opacity="0.55"/>${marks.join("")}</svg>`;
+
+  return `data:image/svg+xml;base64,${Buffer.from(svg).toString("base64")}`;
+}
+
+function dataUrlToBlob(dataUrl: string) {
+  const match = dataUrl.match(/^data:([^;]+);base64,(.+)$/);
+
+  if (!match) {
+    return null;
+  }
+
+  return new Blob([Buffer.from(match[2], "base64")], { type: match[1] });
+}
+
+async function imageUrlToBlob(imageUrl: string) {
+  if (imageUrl.startsWith("data:")) {
+    return dataUrlToBlob(imageUrl);
+  }
+
+  const response = await fetch(imageUrl);
+
+  if (!response.ok) {
+    return null;
+  }
+
+  return response.blob();
+}
+
+function firstOutputImageUrl(result: unknown) {
+  const payload = result as { data?: { images?: Array<{ url?: string; file_data?: string }> }; images?: Array<{ url?: string; file_data?: string }> };
+  const image = payload.data?.images?.[0] ?? payload.images?.[0];
+
+  return image?.file_data ?? image?.url ?? null;
+}
+
+async function runFalImageToImage(args: {
+  visualState: VisualState;
+  visualDelta: VisualDelta;
+  previousImageUrl: string;
+  generationKind: CollectiveImageGenerationKind;
+}) {
+  const started = Date.now();
+  const key = getFalKey();
+  const model = imageModel();
+
+  if (!key) {
+    return {
+      imageUrl: placeholderCollectiveImageSvg(args),
+      provider: "local-placeholder",
+      model: "local-placeholder",
+      generationKind: "placeholder",
+      latencyMs: Date.now() - started,
+    } satisfies CollectiveImageResult;
+  }
+
+  const image = await imageUrlToBlob(args.previousImageUrl);
+
+  if (!image) {
+    return {
+      imageUrl: placeholderCollectiveImageSvg(args),
+      provider: "local-placeholder",
+      model: "local-placeholder",
+      generationKind: "placeholder",
+      latencyMs: Date.now() - started,
+    } satisfies CollectiveImageResult;
+  }
+
+  fal.config({ credentials: key });
+
+  const result = await fal.subscribe(model, {
+    input: {
+      image_url: image,
+      prompt: buildCollectiveImagePrompt({
+        visualState: args.visualState,
+        visualDelta: args.visualDelta,
+        hasPreviousImage: args.generationKind === "evolve",
+      }),
+      negative_prompt: "photorealistic, cinematic, polished advertising, readable text, logo, final product render, hyper detailed",
+      image_size: {
+        width: collectiveImageWidth(),
+        height: collectiveImageHeight(),
+      },
+      num_images: 1,
+      num_inference_steps: liveSteps(),
+      guidance_scale: DEFAULT_GUIDANCE_SCALE,
+      strength: imageStrength(),
+      format: "jpeg",
+      sync_mode: true,
+      expand_prompt: false,
+      enable_safety_checker: true,
+    },
+    logs: false,
+  });
+
+  const imageUrl = firstOutputImageUrl(result);
+
+  if (!imageUrl) {
+    throw new Error("fal Fast LCM returned no image.");
+  }
+
+  return {
+    imageUrl,
+    provider: "fal-fast-lcm",
+    model,
+    generationKind: args.generationKind,
+    latencyMs: Date.now() - started,
+  } satisfies CollectiveImageResult;
+}
+
+export class FalFastLCMProvider implements CollectiveImageProvider {
+  async createInitialImage(input: InitialImageInput) {
+    return runFalImageToImage({
+      ...input,
+      previousImageUrl: placeholderCollectiveImageSvg(input),
+      generationKind: "initial",
+    });
+  }
+
+  async evolveImage(input: EvolveImageInput) {
+    return runFalImageToImage({
+      ...input,
+      generationKind: "evolve",
+    });
+  }
+}
+
+export function getCollectiveImageProvider(): CollectiveImageProvider {
+  return new FalFastLCMProvider();
+}

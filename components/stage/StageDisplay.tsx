@@ -1,6 +1,7 @@
 "use client";
 
 import Image from "next/image";
+import { useEffect, useState } from "react";
 
 import { ConnectionStatus } from "@/components/jam/ConnectionStatus";
 import { JamTimer } from "@/components/jam/JamTimer";
@@ -11,6 +12,59 @@ import { ErrorBlock } from "@/components/ui/ErrorBlock";
 import { LoadingBlock } from "@/components/ui/LoadingBlock";
 import { canShowCollectiveImageInPhase } from "@/lib/collective-image/state";
 import type { JamSnapshot } from "@/types/jam";
+
+function CrossfadeCollectiveImage({ src, frameNumber }: { src: string; frameNumber: number }) {
+  const [current, setCurrent] = useState(src);
+  const [previous, setPrevious] = useState<string | null>(null);
+  const [visible, setVisible] = useState(true);
+
+  useEffect(() => {
+    if (src === current) {
+      return;
+    }
+
+    const swap = window.setTimeout(() => {
+      setPrevious(current);
+      setCurrent(src);
+      setVisible(false);
+    }, 0);
+    const enter = window.setTimeout(() => setVisible(true), 20);
+    const cleanup = window.setTimeout(() => setPrevious(null), 560);
+
+    return () => {
+      window.clearTimeout(swap);
+      window.clearTimeout(enter);
+      window.clearTimeout(cleanup);
+    };
+  }, [current, src]);
+
+  return (
+    <>
+      {previous ? (
+        <Image
+          src={previous}
+          alt=""
+          width={1024}
+          height={1024}
+          unoptimized
+          className="absolute inset-0 h-full w-full object-cover transition-opacity duration-500"
+        />
+      ) : null}
+      <Image
+        key={`${frameNumber}-${current}`}
+        src={current}
+        alt="Collective Image"
+        width={1024}
+        height={1024}
+        unoptimized
+        className={[
+          "absolute inset-0 h-full w-full object-cover transition-opacity duration-500",
+          visible ? "opacity-100" : "opacity-0",
+        ].join(" ")}
+      />
+    </>
+  );
+}
 
 function CollectiveImageStagePanel({ snapshot }: { snapshot: JamSnapshot }) {
   const collectiveImage = snapshot.collectiveImage;
@@ -23,21 +77,13 @@ function CollectiveImageStagePanel({ snapshot }: { snapshot: JamSnapshot }) {
     return null;
   }
 
-  const version = collectiveImage.currentVersion;
+  const liveImageUrl = collectiveImage.liveImageUrl ?? collectiveImage.currentVersion?.imageUrl ?? null;
 
   return (
     <aside className="grid content-center gap-4 text-left">
       <div className="relative aspect-square overflow-hidden border border-[var(--line)] bg-[color:rgba(244,240,232,0.06)]">
-        {version ? (
-          <Image
-            key={version.id}
-            src={version.imageUrl}
-            alt="Collective Image"
-            width={1024}
-            height={1024}
-            unoptimized
-            className="h-full w-full object-cover transition-opacity duration-700"
-          />
+        {liveImageUrl ? (
+          <CrossfadeCollectiveImage src={liveImageUrl} frameNumber={collectiveImage.liveFrameNumber} />
         ) : (
           <div className="grid h-full place-items-center px-8 text-center">
             <p className="font-mono text-sm uppercase tracking-[0.24em] text-[var(--muted)]">Taking shape...</p>
@@ -47,8 +93,8 @@ function CollectiveImageStagePanel({ snapshot }: { snapshot: JamSnapshot }) {
       <p className="font-mono text-xs uppercase tracking-[0.2em] text-[var(--muted)]">
         {collectiveImage.status === "processing"
           ? "Evolving..."
-          : version
-            ? `Collective Image V${version.versionNumber}`
+          : liveImageUrl
+            ? `Collective Image frame ${collectiveImage.liveFrameNumber}`
             : "Collective Image waiting"}
       </p>
     </aside>
