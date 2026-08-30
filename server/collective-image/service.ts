@@ -151,7 +151,7 @@ async function storeCollectiveImageFrame(args: {
   const image = await imageUrlToBuffer(args.imageUrl);
   const extension = extensionForContentType(image.contentType);
   const path = args.checkpoint
-    ? `${args.roomId}/checkpoints/${String(args.frameNumber).padStart(5, "0")}.${extension}`
+    ? `${args.roomId}/checkpoints/${String(args.frameNumber).padStart(5, "0")}-${crypto.randomUUID()}.${extension}`
     : `${args.roomId}/live.${extension}`;
   const { error } = await supabase.storage.from(collectiveImageBucket).upload(path, image.buffer, {
     upsert: !args.checkpoint,
@@ -519,7 +519,6 @@ export async function maybeProcessCollectiveImage(args: {
           source_contribution_ids: pendingContributions.map((item) => item.id),
           source_feedback_ids: pendingFeedback.map((item) => item.id),
           source_field_submission_ids: pendingFields.map((item) => item.id),
-          provider: generated.provider,
           model: generated.model,
           generation_kind: generated.generationKind,
           latency_ms: generated.latencyMs,
