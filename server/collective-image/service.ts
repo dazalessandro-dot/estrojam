@@ -80,8 +80,14 @@ type FieldInput = {
   created_at?: string;
 };
 
-const staleProcessingMs = 90_000;
+const DEFAULT_STALE_PROCESSING_MS = 45_000;
 const collectiveImageBucket = "collective-image";
+
+function staleProcessingMs() {
+  const value = Number(process.env.COLLECTIVE_IMAGE_STALE_PROCESSING_MS ?? DEFAULT_STALE_PROCESSING_MS);
+
+  return Number.isFinite(value) && value > 0 ? value : DEFAULT_STALE_PROCESSING_MS;
+}
 
 function minUpdateIntervalMs() {
   const value = Number(process.env.COLLECTIVE_IMAGE_MIN_UPDATE_INTERVAL_MS ?? 500);
@@ -262,12 +268,19 @@ export async function getCollectiveImageState(roomId: string): Promise<Collectiv
   const versions = await Promise.all(((versionsResult.data ?? []) as VersionRow[]).map(mapVersion));
   const currentVersion = versions.find((version) => version.id === settings.current_version_id) ?? versions[0] ?? null;
   const liveImageUrl = await signedCollectiveImageUrl(settings.live_image_path, settings.live_frame_number);
+  const processingStartedAt = settings.processing_started_at ? new Date(settings.processing_started_at).getTime() : null;
+  const processingIsStale =
+    settings.status === "processing" &&
+    processingStartedAt !== null &&
+    Number.isFinite(processingStartedAt) &&
+    Date.now() - processingStartedAt > staleProcessingMs();
+  const status = processingIsStale ? (settings.live_image_path || currentVersion ? "ready" : "error") : settings.status;
 
   return {
     enabled: settings.enabled,
     paused: settings.paused,
     visibleOnStage: settings.visible_on_stage,
-    status: settings.status,
+    status,
     currentVersionId: settings.current_version_id,
     currentVersion,
     liveImageUrl,
@@ -301,7 +314,7 @@ export async function updateCollectiveImageSettings(
 async function tryAcquireProcessingLock(roomId: string) {
   const supabase = createSupabaseMutationClient();
   const now = new Date();
-  const staleBefore = new Date(now.getTime() - staleProcessingMs).toISOString();
+  const staleBefore = new Date(now.getTime() - staleProcessingMs()).toISOString();
   const { data, error } = await supabase
     .from("collective_image_settings")
     .update({

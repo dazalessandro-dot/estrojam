@@ -36,6 +36,7 @@ const DEFAULT_HEIGHT = 512;
 const DEFAULT_STRENGTH = 0.35;
 const DEFAULT_STEPS = 3;
 const DEFAULT_GUIDANCE_SCALE = 1.5;
+const DEFAULT_PROVIDER_TIMEOUT_MS = 22_000;
 
 export function collectiveImageProviderType(): CollectiveImageProviderType {
   const value = process.env.COLLECTIVE_IMAGE_PROVIDER;
@@ -69,6 +70,12 @@ function imageStrength() {
   const value = Number(process.env.COLLECTIVE_IMAGE_DEFAULT_STRENGTH ?? DEFAULT_STRENGTH);
 
   return Number.isFinite(value) && value >= 0 && value <= 1 ? value : DEFAULT_STRENGTH;
+}
+
+function providerTimeoutMs() {
+  const value = Number(process.env.COLLECTIVE_IMAGE_PROVIDER_TIMEOUT_MS ?? DEFAULT_PROVIDER_TIMEOUT_MS);
+
+  return Number.isFinite(value) && value > 0 ? value : DEFAULT_PROVIDER_TIMEOUT_MS;
 }
 
 function getFalKey() {
@@ -415,7 +422,7 @@ async function runFalImageToImage(args: {
   fal.config({ credentials: key });
 
   try {
-    const result = await fal.subscribe(model, {
+    const request = fal.subscribe(model, {
       input: {
         image_url: image,
         prompt: buildCollectiveImagePrompt({
@@ -439,6 +446,10 @@ async function runFalImageToImage(args: {
       },
       logs: false,
     });
+    const timeout = new Promise<never>((_, reject) => {
+      setTimeout(() => reject(new Error(`fal Fast LCM timed out after ${providerTimeoutMs()}ms.`)), providerTimeoutMs());
+    });
+    const result = await Promise.race([request, timeout]);
 
     const imageUrl = firstOutputImageUrl(result);
 
