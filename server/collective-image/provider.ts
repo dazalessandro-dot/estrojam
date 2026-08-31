@@ -33,8 +33,8 @@ export interface CollectiveImageProvider {
 
 const DEFAULT_WIDTH = 512;
 const DEFAULT_HEIGHT = 512;
-const DEFAULT_STRENGTH = 0.35;
-const DEFAULT_STEPS = 3;
+const DEFAULT_STRENGTH = 0.3;
+const DEFAULT_STEPS = 2;
 const DEFAULT_GUIDANCE_SCALE = 1.5;
 const DEFAULT_PROVIDER_TIMEOUT_MS = 22_000;
 
@@ -44,8 +44,8 @@ export function collectiveImageProviderType(): CollectiveImageProviderType {
   return value === "openai" || value === "streamdiffusion" ? value : "fal-fast-lcm";
 }
 
-function imageModel() {
-  return process.env.COLLECTIVE_IMAGE_MODEL ?? "fal-ai/fast-lcm-diffusion/image-to-image";
+function realtimeImageModel() {
+  return process.env.COLLECTIVE_IMAGE_REALTIME_MODEL ?? "fal-ai/fast-lcm-diffusion";
 }
 
 export function collectiveImageWidth() {
@@ -80,6 +80,33 @@ function providerTimeoutMs() {
 
 function getFalKey() {
   return process.env.FAL_KEY?.trim() || null;
+}
+
+async function createFalRealtimeToken(app: string, key: string) {
+  const response = await fetch("https://rest.fal.ai/tokens/", {
+    method: "POST",
+    headers: {
+      authorization: `Key ${key}`,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({
+      allowed_apps: [app.replace(/\/realtime$/, "")],
+      token_expiration: 120,
+    }),
+  });
+
+  if (!response.ok) {
+    throw new Error(`fal realtime token request failed with ${response.status}.`);
+  }
+
+  const rawToken = await response.text();
+
+  try {
+    const payload = JSON.parse(rawToken) as string | { detail?: string };
+    return typeof payload === "string" ? payload : payload.detail ?? rawToken;
+  } catch {
+    return rawToken;
+  }
 }
 
 export function buildCollectiveImagePrompt(args: { visualState: VisualState; visualDelta: VisualDelta; hasPreviousImage: boolean }) {
@@ -376,11 +403,111 @@ async function imageUrlToBlob(imageUrl: string) {
   return response.blob();
 }
 
+function imageContentToDataUrl(content: unknown, contentType = "image/jpeg") {
+  if (!content) {
+    return null;
+  }
+
+  const bytes =
+    content instanceof Uint8Array
+      ? content
+      : Array.isArray(content)
+        ? Uint8Array.from(content)
+        : typeof content === "object"
+          ? Uint8Array.from(Object.values(content as Record<string, number>))
+          : null;
+
+  return bytes ? `data:${contentType};base64,${Buffer.from(bytes).toString("base64")}` : null;
+}
+
 function firstOutputImageUrl(result: unknown) {
-  const payload = result as { data?: { images?: Array<{ url?: string; file_data?: string }> }; images?: Array<{ url?: string; file_data?: string }> };
+  const payload = result as {
+    data?: { images?: Array<{ url?: string; file_data?: string; content?: unknown; content_type?: string }> };
+    images?: Array<{ url?: string; file_data?: string; content?: unknown; content_type?: string }>;
+  };
   const image = payload.data?.images?.[0] ?? payload.images?.[0];
 
-  return image?.file_data ?? image?.url ?? null;
+  return image?.file_data ?? image?.url ?? imageContentToDataUrl(image?.content, image?.content_type ?? "image/jpeg") ?? null;
+}
+
+function falInput(args: {
+  visualState: VisualState;
+  visualDelta: VisualDelta;
+  imageUrl: Blob | string;
+  hasPreviousImage: boolean;
+}) {
+  return {
+    image_url: args.imageUrl,
+    prompt: buildCollectiveImagePrompt({
+      visualState: args.visualState,
+      visualDelta: args.visualDelta,
+      hasPreviousImage: args.hasPreviousImage,
+    }),
+    negative_prompt: "photorealistic, cinematic, polished advertising, readable text, logo, final product render, hyper detailed",
+    image_size: {
+      width: collectiveImageWidth(),
+      height: collectiveImageHeight(),
+    },
+    num_images: 1,
+    num_inference_steps: liveSteps(),
+    guidance_scale: DEFAULT_GUIDANCE_SCALE,
+    strength: imageStrength(),
+    format: "jpeg",
+    sync_mode: true,
+    expand_prompt: false,
+    enable_safety_checker: true,
+  };
+}
+
+async function runFalRealtime(args: {
+  visualState: VisualState;
+  visualDelta: VisualDelta;
+  previousImageDataUrl: string;
+  generationKind: CollectiveImageGenerationKind;
+  key: string;
+}) {
+  const model = realtimeImageModel();
+  type FalRealtimeInput = ReturnType<typeof falInput>;
+
+  return new Promise<unknown>((resolve, reject) => {
+    let settled = false;
+    let connection: { send: (input: FalRealtimeInput) => void; close: () => void } | null = null;
+    const done = (callback: () => void) => {
+      if (settled) {
+        return;
+      }
+
+      settled = true;
+      if (connection) {
+        connection.close();
+      }
+      callback();
+    };
+    const timeout = setTimeout(() => {
+      done(() => reject(new Error(`fal realtime timed out after ${providerTimeoutMs()}ms.`)));
+    }, providerTimeoutMs());
+
+    connection = fal.realtime.connect<FalRealtimeInput, unknown>(model, {
+      tokenProvider: (app) => createFalRealtimeToken(app, args.key),
+      tokenExpirationSeconds: 120,
+      onResult: (payload) => {
+        clearTimeout(timeout);
+        done(() => resolve(payload));
+      },
+      onError: (error) => {
+        clearTimeout(timeout);
+        done(() => reject(error));
+      },
+    });
+    connection?.send(
+      falInput({
+        visualState: args.visualState,
+        visualDelta: args.visualDelta,
+        imageUrl: args.previousImageDataUrl,
+        hasPreviousImage: args.generationKind === "evolve",
+      }),
+    );
+  });
 }
 
 async function runFalImageToImage(args: {
@@ -391,7 +518,7 @@ async function runFalImageToImage(args: {
 }) {
   const started = Date.now();
   const key = getFalKey();
-  const model = imageModel();
+  const model = realtimeImageModel();
 
   if (!key) {
     return {
@@ -422,34 +549,17 @@ async function runFalImageToImage(args: {
   fal.config({ credentials: key });
 
   try {
-    const request = fal.subscribe(model, {
-      input: {
-        image_url: image,
-        prompt: buildCollectiveImagePrompt({
-          visualState: args.visualState,
-          visualDelta: args.visualDelta,
-          hasPreviousImage: args.generationKind === "evolve",
-        }),
-        negative_prompt: "photorealistic, cinematic, polished advertising, readable text, logo, final product render, hyper detailed",
-        image_size: {
-          width: collectiveImageWidth(),
-          height: collectiveImageHeight(),
-        },
-        num_images: 1,
-        num_inference_steps: liveSteps(),
-        guidance_scale: DEFAULT_GUIDANCE_SCALE,
-        strength: imageStrength(),
-        format: "jpeg",
-        sync_mode: true,
-        expand_prompt: false,
-        enable_safety_checker: true,
-      },
-      logs: false,
+    const previousImageDataUrl =
+      image instanceof Blob
+        ? `data:${image.type || "image/png"};base64,${Buffer.from(await image.arrayBuffer()).toString("base64")}`
+        : args.previousImageUrl;
+    const result = await runFalRealtime({
+      visualState: args.visualState,
+      visualDelta: args.visualDelta,
+      previousImageDataUrl,
+      generationKind: args.generationKind,
+      key,
     });
-    const timeout = new Promise<never>((_, reject) => {
-      setTimeout(() => reject(new Error(`fal Fast LCM timed out after ${providerTimeoutMs()}ms.`)), providerTimeoutMs());
-    });
-    const result = await Promise.race([request, timeout]);
 
     const imageUrl = firstOutputImageUrl(result);
 

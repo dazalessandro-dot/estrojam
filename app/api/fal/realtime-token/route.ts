@@ -12,8 +12,9 @@ const tokenInputSchema = z.object({
 
 function configuredFalApps() {
   const model = process.env.COLLECTIVE_IMAGE_MODEL ?? "fal-ai/fast-lcm-diffusion/image-to-image";
+  const realtimeModel = process.env.COLLECTIVE_IMAGE_REALTIME_MODEL ?? "fal-ai/fast-lcm-diffusion";
 
-  return new Set([model, `${model}/realtime`]);
+  return new Set([model, `${model}/realtime`, realtimeModel, `${realtimeModel}/realtime`]);
 }
 
 function falKey() {
@@ -45,7 +46,7 @@ export async function POST(request: Request) {
       },
       body: JSON.stringify({
         allowed_apps: [appId.alias],
-        token_expiration: 10,
+        token_expiration: 120,
       }),
     });
 

@@ -490,10 +490,8 @@ export async function maybeProcessCollectiveImage(args: {
       room_id: args.roomId,
       version_number: nextFrameNumber,
       generation_kind: generationKind,
-      provider: previousImageUrl ? collectiveImageProviderType() : "openai",
-      model: previousImageUrl
-        ? process.env.COLLECTIVE_IMAGE_MODEL ?? "fal-ai/fast-lcm-diffusion/image-to-image"
-        : process.env.OPENAI_IMAGE_MODEL ?? "gpt-image-1",
+      provider: collectiveImageProviderType(),
+      model: process.env.COLLECTIVE_IMAGE_REALTIME_MODEL ?? "fal-ai/fast-lcm-diffusion",
       status: "started",
       semantic_latency_ms: semanticLatencyMs,
       represented_contribution_count: pendingContributions.length,
@@ -615,7 +613,7 @@ export async function maybeProcessCollectiveImage(args: {
         version_number: null,
         generation_kind: lock.live_image_path || lock.current_version_id ? "evolve" : "initial",
         provider: collectiveImageProviderType(),
-        model: process.env.COLLECTIVE_IMAGE_MODEL ?? "fal-ai/fast-lcm-diffusion/image-to-image",
+        model: process.env.COLLECTIVE_IMAGE_REALTIME_MODEL ?? "fal-ai/fast-lcm-diffusion",
         status: "failed",
         latency_ms: Date.now() - started,
         total_latency_ms: Date.now() - started,
