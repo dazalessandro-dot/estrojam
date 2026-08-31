@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { fetchJamSnapshot } from "@/lib/jam/client-api";
+import { canShowCollectiveImageInPhase } from "@/lib/collective-image/state";
+import { fetchJamSnapshot, pulseCollectiveImage } from "@/lib/jam/client-api";
 import { createClient } from "@/lib/supabase/client";
 import type { JamSnapshot, JamView, PresenceMember } from "@/types/jam";
 
@@ -27,6 +28,7 @@ export function useJamRoom({ roomCode, view, initialSnapshot, presence, trackCur
   const [realtimeState, setRealtimeState] = useState<"connecting" | "live" | "degraded">("connecting");
   const [error, setError] = useState<string | null>(null);
   const refreshInFlight = useRef(false);
+  const collectiveImagePulseInFlight = useRef(false);
   const channelRef = useRef<{ track: (payload: PresenceMember) => Promise<unknown> } | null>(null);
 
   const refresh = useCallback(async () => {
@@ -123,6 +125,52 @@ export function useJamRoom({ roomCode, view, initialSnapshot, presence, trackCur
       onlineAt: new Date().toISOString(),
     });
   }, [snapshot?.participant, trackCurrentParticipant]);
+
+  useEffect(() => {
+    if (
+      view !== "control" ||
+      !snapshot?.collectiveImage.enabled ||
+      snapshot.collectiveImage.paused ||
+      !canShowCollectiveImageInPhase(snapshot.room.phase)
+    ) {
+      return;
+    }
+
+    let cancelled = false;
+    const pulse = async () => {
+      if (collectiveImagePulseInFlight.current || cancelled) {
+        return;
+      }
+
+      collectiveImagePulseInFlight.current = true;
+
+      try {
+        await pulseCollectiveImage(roomCode);
+        if (!cancelled) {
+          await refresh();
+        }
+      } catch {
+        // The normal snapshot refresh path surfaces the recoverable visual state.
+      } finally {
+        collectiveImagePulseInFlight.current = false;
+      }
+    };
+    const initialPulse = window.setTimeout(() => void pulse(), 250);
+    const interval = window.setInterval(() => void pulse(), 4500);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(initialPulse);
+      window.clearInterval(interval);
+    };
+  }, [
+    refresh,
+    roomCode,
+    snapshot?.collectiveImage.enabled,
+    snapshot?.collectiveImage.paused,
+    snapshot?.room.phase,
+    view,
+  ]);
 
   const participantOnlineCount = useMemo(
     () =>

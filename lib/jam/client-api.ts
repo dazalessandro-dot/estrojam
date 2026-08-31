@@ -121,6 +121,18 @@ export async function updateCollectiveImageNow(roomCode: string) {
   });
 }
 
+export async function pulseCollectiveImage(roomCode: string) {
+  const { accessToken } = await ensureAnonymousSession();
+  await fetch(`/api/jam/${roomCode}/collective-image/pulse`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      authorization: `Bearer ${accessToken}`,
+    },
+    body: JSON.stringify({}),
+  });
+}
+
 export async function sendCollectiveImageFeedback(
   roomCode: string,
   input: { action: CollectiveImageFeedbackAction; text: string },

@@ -609,6 +609,22 @@ export async function updateCollectiveImageNow(roomCode: string, userId: string)
   return getRoomSnapshot(room.code, "control", userId);
 }
 
+export async function pulseCollectiveImageForRoom(roomCode: string, userId: string) {
+  const room = await findRoomByCode(roomCode);
+
+  if (!room) {
+    throw new JamApiError("No Jam uses that room code yet.", 404, "room_not_found");
+  }
+
+  if (room.host_user_id !== userId) {
+    throw new JamApiError("Only the organizer can update Collective Image.", 403, "host_only");
+  }
+
+  const result = await maybeProcessCollectiveImage({ roomId: room.id, phase: room.phase, seedPrompt: room.challenge });
+
+  return { result };
+}
+
 export async function addCollectiveImageFeedback(roomCode: string, userId: string, input: CollectiveImageFeedbackInput) {
   const supabase = createSupabaseMutationClient();
   const room = await findRoomByCode(roomCode);
