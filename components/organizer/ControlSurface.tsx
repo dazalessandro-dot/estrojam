@@ -567,7 +567,7 @@ export function ControlSurface({ roomCode }: { roomCode: string }) {
             {!isLobby && snapshot.room.phase !== "remix_3" && snapshot.room.phase !== "ended" ? (
               <button
                 onClick={() => handleAdvance()}
-                disabled={isAdvancing || snapshot.room.phase === "ended" || snapshot.room.phase === "remix_3"}
+                disabled={isAdvancing}
                 className="min-h-14 border border-[var(--line)] px-5 font-mono text-xs uppercase tracking-[0.18em] text-[var(--paper)] disabled:cursor-not-allowed disabled:text-[var(--muted)]"
               >
                 {isAdvancing ? "Moving" : "Continue"}
