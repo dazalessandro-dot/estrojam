@@ -156,6 +156,7 @@ export type JamSnapshot = {
   participant: LobbyParticipant | null;
   collectiveImage: CollectiveImageState;
   facilitation: FacilitationState;
+  resultContributions?: Array<{ id: string; phase: JamPhase; text: string; moveId: string | null; parentIds: string[] }>;
   remixPrompt: {
     contributionId: string;
     text: string;

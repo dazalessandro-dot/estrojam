@@ -35,6 +35,10 @@ export function getNextPhase(phase: JamPhase): JamPhase | null {
   return phaseSequence[index + 1];
 }
 
+export function getFinishPhase(phase: JamPhase): JamPhase | null {
+  return phase === "lobby" || phase === "ended" ? null : "ended";
+}
+
 export function canTransition(from: JamPhase, to: JamPhase): boolean {
   return getNextPhase(from) === to;
 }

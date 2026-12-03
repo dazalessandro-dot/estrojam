@@ -83,10 +83,10 @@ export async function startJam(roomCode: string) {
   });
 }
 
-export async function advanceJam(roomCode: string) {
+export async function advanceJam(roomCode: string, finish = false) {
   return authedFetch<JamSnapshot>(`/api/jam/${roomCode}/advance`, {
     method: "POST",
-    body: JSON.stringify({}),
+    body: JSON.stringify({ finish }),
   });
 }
 

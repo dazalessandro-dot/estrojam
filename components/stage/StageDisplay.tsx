@@ -189,6 +189,10 @@ export function StageDisplay({ roomCode }: { roomCode: string }) {
     );
   }
 
+  if (snapshot.room.phase === "ended") {
+    return <main className="grid min-h-screen place-items-center bg-[var(--stage-bg)] px-12 text-center text-[var(--paper)]"><section><h1 className="text-7xl font-semibold">Jam complete.</h1><p className="mt-6 text-2xl">{snapshot.counts.contributions} contributions. Discuss the results together.</p></section></main>;
+  }
+
   if (snapshot.room.phase === "lobby") {
     return (
       <main className="min-h-screen bg-[var(--stage-bg)] text-[var(--paper)]">

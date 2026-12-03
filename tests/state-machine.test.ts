@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { assertTransition, canStartFromPhase, canTransition, getNextPhase } from "@/lib/jam/state-machine";
+import { assertTransition, canStartFromPhase, canTransition, getNextPhase, getFinishPhase } from "@/lib/jam/state-machine";
 
 describe("Jam state machine", () => {
   it("allows only the deterministic next phase", () => {
@@ -13,6 +13,12 @@ describe("Jam state machine", () => {
 
   it("throws for invalid jumps", () => {
     expect(() => assertTransition("solo", "pick")).toThrow("Invalid Jam phase transition");
+  });
+
+  it("can finish immediately from any active phase", () => {
+    for (const phase of ["solo", "remix_1", "remix_2", "remix_3", "shape", "gallery", "pick", "result"] as const) expect(getFinishPhase(phase)).toBe("ended");
+    expect(getFinishPhase("lobby")).toBeNull();
+    expect(getFinishPhase("ended")).toBeNull();
   });
 
   it("starts only from lobby", () => {

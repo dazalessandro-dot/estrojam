@@ -1,7 +1,7 @@
 import "server-only";
 
 import { addSeconds, getPhaseDurationSeconds } from "@/lib/jam/timers";
-import { canStartFromPhase, getNextPhase } from "@/lib/jam/state-machine";
+import { canStartFromPhase, getNextPhase, getFinishPhase } from "@/lib/jam/state-machine";
 import { generateRoomCode, normalizeRoomCode } from "@/lib/jam/room-code";
 import { getCreativeMove, pickCreativeMove } from "@/lib/creative-moves/moves";
 import {
@@ -288,7 +288,11 @@ export async function getRoomSnapshot(roomCode: string, view: JamView, userId: s
 
   assertSnapshotAccess(view, room, currentParticipant, userId);
 
-  return buildSnapshot(room, participants, contributionStats, userId, contributions, collectiveImage, facilitation);
+  const snapshot = buildSnapshot(room, participants, contributionStats, userId, contributions, collectiveImage, facilitation);
+  if (view === "control") {
+    snapshot.resultContributions = contributions.map(({ id, phase, text, move_id, parent_ids }) => ({ id, phase, text, moveId: move_id, parentIds: parent_ids }));
+  }
+  return snapshot;
 }
 
 export async function createRoomForHost(userId: string, input: CreateJamInput) {
@@ -517,7 +521,7 @@ export async function submitRemixContribution(roomCode: string, userId: string, 
   return getRoomSnapshot(room.code, "play", userId);
 }
 
-export async function advanceRoom(roomCode: string, userId: string) {
+export async function advanceRoom(roomCode: string, userId: string, finish = false) {
   const supabase = createSupabaseMutationClient();
   const room = await findRoomByCode(roomCode);
 
@@ -529,7 +533,7 @@ export async function advanceRoom(roomCode: string, userId: string) {
     throw new JamApiError("Only the organizer can move the Jam forward.", 403, "host_only");
   }
 
-  const nextPhase = getNextPhase(room.phase);
+  const nextPhase = finish ? getFinishPhase(room.phase) : getNextPhase(room.phase);
 
   if (!nextPhase) {
     throw new JamApiError("This Jam is already complete.", 409, "no_next_phase");
@@ -554,7 +558,9 @@ export async function advanceRoom(roomCode: string, userId: string) {
     throw new JamApiError("The Jam could not move forward. Try again.", 500, "advance_failed");
   }
 
-  void maybeProcessCollectiveImage({ roomId: room.id, phase: nextPhase, seedPrompt: room.challenge }).catch(console.error);
+  if (nextPhase !== "ended") {
+    void maybeProcessCollectiveImage({ roomId: room.id, phase: nextPhase, seedPrompt: room.challenge }).catch(console.error);
+  }
 
   return getRoomSnapshot(room.code, "control", userId);
 }
@@ -734,6 +740,10 @@ export async function submitBiasBreakerContribution(
     throw new JamApiError("No Jam uses that room code yet.", 404, "room_not_found");
   }
 
+  if (room.phase === "ended" || room.phase === "result") {
+    throw new JamApiError("This Jam has finished.", 409, "jam_finished");
+  }
+
   const participants = await getParticipants(room.id);
   const participant = participants.find((row) => row.user_id === userId && row.role === "participant");
 
@@ -772,6 +782,10 @@ export async function submitFieldInjectForRoom(
 
   if (!room) {
     throw new JamApiError("No Jam uses that room code yet.", 404, "room_not_found");
+  }
+
+  if (room.phase === "ended" || room.phase === "result") {
+    throw new JamApiError("This Jam has finished.", 409, "jam_finished");
   }
 
   const participants = await getParticipants(room.id);

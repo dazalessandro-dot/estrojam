@@ -560,6 +560,10 @@ export function PlayController({ roomCode }: { roomCode: string }) {
     return <ErrorBlock title="Controller unavailable" message={error ?? "Join the Jam before opening the controller."} />;
   }
 
+  if (snapshot.room.phase === "ended" || snapshot.room.phase === "result") {
+    return <main className="grid min-h-screen place-items-center bg-[var(--night)] px-6 text-center text-[var(--paper)]"><section><h1 className="text-4xl font-semibold">Jam complete.</h1><p className="mt-4 text-xl">Thank you. Look at the organizer’s screen to discuss the results.</p></section></main>;
+  }
+
   if (snapshot.facilitation.active?.type === "bias_breaker") {
     return (
       <BiasBreakerScreen

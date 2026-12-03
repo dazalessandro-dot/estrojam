@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import Image from "next/image";
+import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 
 import { ConnectionStatus } from "@/components/jam/ConnectionStatus";
@@ -32,6 +33,7 @@ export function ControlSurface({ roomCode }: { roomCode: string }) {
     view: "control",
   });
   const origin = useBrowserOrigin();
+  const router = useRouter();
   const [isStarting, setIsStarting] = useState(false);
   const [isAdvancing, setIsAdvancing] = useState(false);
   const [isChangingImage, setIsChangingImage] = useState(false);
@@ -74,15 +76,19 @@ export function ControlSurface({ roomCode }: { roomCode: string }) {
     }
   }
 
-  async function handleAdvance() {
+  async function handleAdvance(finish = false) {
     setIsAdvancing(true);
     setStartError(null);
 
     try {
-      const nextSnapshot = await advanceJam(activeSnapshot.room.code);
+      const nextSnapshot = await advanceJam(activeSnapshot.room.code, finish);
       setSnapshot(nextSnapshot);
       void broadcastJamChanged(nextSnapshot.room.code).catch(() => undefined);
-      await refresh();
+      if (finish) {
+        router.push(`/jam/${nextSnapshot.room.code}/results`);
+      } else {
+        await refresh();
+      }
     } catch (advanceError) {
       setStartError(advanceError instanceof Error ? advanceError.message : "The Jam could not move forward.");
     } finally {
@@ -261,6 +267,7 @@ export function ControlSurface({ roomCode }: { roomCode: string }) {
                       Participants are transforming anonymous ideas from the room.
                     </p>
                   </div>
+                  <JamTimer phaseEndsAt={snapshot.room.phaseEndsAt} />
                 </div>
                 <p className="font-mono text-xs uppercase tracking-[0.22em] text-[var(--muted)]">
                   {snapshot.counts.submittedParticipants} / {participantRows.length} submitted ·{" "}
@@ -282,7 +289,7 @@ export function ControlSurface({ roomCode }: { roomCode: string }) {
               href={`/jam/${snapshot.room.code}/results`}
               className="inline-flex min-h-12 items-center justify-center border border-[var(--line)] px-5 font-mono text-xs uppercase tracking-[0.18em] text-[var(--muted)]"
             >
-              Results
+              {snapshot.room.phase === "ended" ? "Results" : "Preview results"}
             </Link>
           </footer>
         </div>
@@ -550,10 +557,17 @@ export function ControlSurface({ roomCode }: { roomCode: string }) {
             >
               {isStarting ? "Starting" : isLobby ? "Start Jam" : "Jam started"}
             </button>
-            {!isLobby ? (
+            {!isLobby && snapshot.room.phase !== "ended" ? (
               <button
-                onClick={handleAdvance}
-                disabled={isAdvancing || snapshot.room.phase === "ended"}
+                onClick={() => { if (window.confirm("Finish the Jam and show all submitted ideas?")) void handleAdvance(true); }}
+                disabled={isAdvancing}
+                className="min-h-14 bg-[var(--accent)] px-5 font-mono text-xs uppercase tracking-[0.18em] text-[var(--night)] disabled:opacity-60"
+              >Finish &amp; view results</button>
+            ) : null}
+            {!isLobby && snapshot.room.phase !== "remix_3" && snapshot.room.phase !== "ended" ? (
+              <button
+                onClick={() => handleAdvance()}
+                disabled={isAdvancing || snapshot.room.phase === "ended" || snapshot.room.phase === "remix_3"}
                 className="min-h-14 border border-[var(--line)] px-5 font-mono text-xs uppercase tracking-[0.18em] text-[var(--paper)] disabled:cursor-not-allowed disabled:text-[var(--muted)]"
               >
                 {isAdvancing ? "Moving" : "Continue"}

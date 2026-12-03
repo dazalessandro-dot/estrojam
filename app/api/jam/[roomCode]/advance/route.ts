@@ -13,7 +13,8 @@ type RouteContext = {
 export async function POST(request: Request, context: RouteContext) {
   try {
     const [{ roomCode }, userId] = await Promise.all([context.params, requireUserId(request)]);
-    const snapshot = await advanceRoom(roomCode, userId);
+    const body = await request.json().catch(() => ({}));
+    const snapshot = await advanceRoom(roomCode, userId, body?.finish === true);
 
     return Response.json({ snapshot });
   } catch (error) {

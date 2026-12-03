@@ -7,7 +7,7 @@ const soloSecondsByDuration: Record<DurationMode, number> = {
 };
 
 export function getPhaseDurationSeconds(phase: JamPhase, durationMode: DurationMode): number | null {
-  if (phase === "solo") {
+  if (phase === "solo" || phase === "remix_1" || phase === "remix_2" || phase === "remix_3") {
     return soloSecondsByDuration[durationMode];
   }
 

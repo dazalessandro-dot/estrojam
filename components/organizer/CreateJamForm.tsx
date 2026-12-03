@@ -52,7 +52,8 @@ export function CreateJamForm() {
       </div>
 
       <fieldset className="grid gap-3">
-        <legend className="font-mono text-xs uppercase tracking-[0.22em] text-[var(--rust)]">Duration</legend>
+        <legend className="font-mono text-xs uppercase tracking-[0.22em] text-[var(--rust)]">Target duration</legend>
+        <p className="text-sm">Four timed idea rounds and one discussion block. The organizer can advance or finish early; the timers are guides, not automatic cutoffs.</p>
         <div className="grid grid-cols-3 gap-2">
           {durationOptions.map((option) => (
             <label
